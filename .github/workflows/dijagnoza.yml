@@ -1,7 +1,7 @@
 name: Dijagnoza ZHMS
 
 # Provjera mreže prema meteo.co.me sa GitHub servera. Pokreće se sama kad se ovaj fajl promijeni,
-# ili ručno. Rezultat se upisuje u dijagnoza/zhms.txt.
+# ili ručno. Rezultat se upisuje u dijagnoza/zhms.txt. (v2)
 on:
   push:
     paths: ['.github/workflows/dijagnoza.yml']
@@ -43,7 +43,7 @@ jobs:
             curl -sS -A "$UA" --connect-timeout 15 --max-time 60 https://www.meteo.co.me/Meteorologija/aws_m.php 2>&1 | head -c 600
             echo
             echo "--- poređenje: drugi sajtovi"
-            for u in https://www.ogimet.com/ https://api.open-meteo.com/v1/forecast?latitude=42.1&longitude=19.1&hourly=temperature_2m; do
+            for u in 'https://www.ogimet.com/' 'https://api.open-meteo.com/v1/forecast?latitude=42.1&longitude=19.1&hourly=temperature_2m'; do
               curl -sS -o /dev/null --connect-timeout 15 --max-time 30 -w "$u -> kod=%{http_code} ukupno=%{time_total}s\n" "$u" 2>&1 | tail -1
             done
           } > dijagnoza/zhms.txt 2>&1
