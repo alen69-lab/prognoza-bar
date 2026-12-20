@@ -1,7 +1,7 @@
 name: Dijagnoza ZHMS
 
 # Provjera mreže sa GitHub servera: meteo.co.me, SYNOP Bar (13461) preko OGIMET-a i Meteostata, Open-Meteo.
-# Pokreće se sama kad se ovaj fajl promijeni, ili ručno. Rezultat se upisuje u dijagnoza/izvori.txt. (v4)
+# Pokreće se sama kad se ovaj fajl promijeni, ili ručno. Rezultat se upisuje u dijagnoza/izvori.txt. (v5)
 on:
   push:
     paths: ['.github/workflows/dijagnoza.yml']
@@ -35,6 +35,11 @@ jobs:
             echo "--- Meteostat bulk, satno, 13461"
             curl -sS -m 60 -o /tmp/m.csv.gz -w "kod=%{http_code} bajta=%{size_download}\n" https://bulk.meteostat.net/v2/hourly/13461.csv.gz
             (zcat /tmp/m.csv.gz | head -2; echo ...; zcat /tmp/m.csv.gz | tail -3; echo "redova: $(zcat /tmp/m.csv.gz | wc -l)") 2>&1 | head -8
+            echo "--- uzorci SYNOP (sirovo, za provjeru dekodera)"
+            curl -sS -m 60 "https://www.ogimet.com/cgi-bin/getsynop?block=134&begin=$(date -u -d '3 days ago' +%Y%m%d0000)&end=$E" > dijagnoza/synop_134_zadnja3dana.txt; wc -l dijagnoza/synop_134_zadnja3dana.txt
+            sleep 5; curl -sS -m 60 "https://www.ogimet.com/cgi-bin/getsynop?block=134&begin=202407010000&end=202407040000" > dijagnoza/synop_134_2024-07.txt; wc -l dijagnoza/synop_134_2024-07.txt
+            sleep 5; curl -sS -m 60 "https://www.ogimet.com/cgi-bin/getsynop?block=134&begin=202401010000&end=202401020000" > dijagnoza/synop_134_2024-01.txt; wc -l dijagnoza/synop_134_2024-01.txt
+            sleep 5; curl -sS -m 90 "https://www.ogimet.com/cgi-bin/getsynop?block=13461&begin=202410010000&end=202411010000" > dijagnoza/synop_13461_2024-10.txt; wc -l dijagnoza/synop_13461_2024-10.txt
             echo "--- Open-Meteo (3 poziva)"
             for i in 1 2 3; do curl -sS -o /dev/null -m 20 -w "kod=%{http_code} " 'https://api.open-meteo.com/v1/forecast?latitude=42.1&longitude=19.1&hourly=temperature_2m'; sleep 2; done; echo
           } > dijagnoza/izvori.txt 2>&1
