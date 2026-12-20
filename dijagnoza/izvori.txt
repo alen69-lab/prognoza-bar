@@ -1,7 +1,7 @@
-vrijeme: 2026-12-20 21:38 UTC
-  "ip": "20.125.228.229",
-  "region": "Illinois",
-  "org": "AS8075 Microsoft Corporation",
+vrijeme: 2026-12-20 21:45 UTC
+  "ip": "3.42.157.23",
+  "region": "Oregon",
+  "org": "AS16509 Amazon.com, Inc.",
 --- meteo.co.me
 port 443: otvoren
 --- OGIMET, SYNOP 13461 Bar, zadnja 2 dana
@@ -49,5 +49,10 @@ gzip: stdout: Broken pipe
 2025-11-25,12,14.0,11.5,85,,,168,15.1,,1012.6,,
 2025-11-25,18,14.2,12.9,92,,,183,22.3,,1010.0,,
 2025-11-26,00,14.6,13.0,90,,,207,25.9,,1007.9,,
+--- uzorci SYNOP (sirovo, za provjeru dekodera)
+678 dijagnoza/synop_134_zadnja3dana.txt
+506 dijagnoza/synop_134_2024-07.txt
+169 dijagnoza/synop_134_2024-01.txt
+0 dijagnoza/synop_13461_2024-10.txt
 --- Open-Meteo (3 poziva)
 kod=200 kod=200 kod=200 
