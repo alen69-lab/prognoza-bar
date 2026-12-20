@@ -1,0 +1,17 @@
+vrijeme: 2026-12-20 21:40 UTC
+  "ip": "20.127.238.133",
+  "region": "Virginia",
+  "org": "AS8075 Microsoft Corporation",
+port 443: otvoren
+--- Chromium, kako je sada
+goto commit: status 200 za 0.5 s
+fetch aws_m.php: 21349 bajta, posljednje: da
+goto domcontentloaded: status 200 za 1.8 s
+--- dopuna lanca
+sertifikat servera: subject=CN=www.meteo.co.me issuer=C=US, O=Let's Encrypt, CN=YE1 notAfter=Feb 19 13:35:46 2027 GMT 
+međusertifikat: http://ye1.i.lencr.org/
+sertifikat: međusertifikat nije potpisan od priznatog izdavača, ne dodaje se
+--- Chromium poslije dopune
+goto commit: status 200 za 0.4 s
+fetch aws_m.php: 21349 bajta, posljednje: da
+goto domcontentloaded: status 200 za 1.5 s
