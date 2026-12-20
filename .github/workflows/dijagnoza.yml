@@ -1,0 +1,52 @@
+name: Dijagnoza ZHMS
+
+# Provjera mreže prema meteo.co.me sa GitHub servera. Pokreće se sama kad se ovaj fajl promijeni,
+# ili ručno. Rezultat se upisuje u dijagnoza/zhms.txt.
+on:
+  push:
+    paths: ['.github/workflows/dijagnoza.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        run: |
+          mkdir -p dijagnoza
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+          {
+            echo "vrijeme: $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo "--- runner"
+            curl -s -m 15 https://ipinfo.io/json | grep -E '"(ip|city|region|country|org)"' || echo "ipinfo nedostupan"
+            echo "--- DNS"
+            getent ahosts www.meteo.co.me | head -4 || echo "DNS www.meteo.co.me nije razriješen"
+            getent ahosts meteo.co.me | head -4 || echo "DNS meteo.co.me nije razriješen"
+            echo "--- TCP (10 s)"
+            for p in 443 80; do timeout 12 bash -c "</dev/tcp/www.meteo.co.me/$p" && echo "port $p: otvoren" || echo "port $p: nema veze"; done
+            echo "--- HTTP"
+            for u in https://www.meteo.co.me/ http://www.meteo.co.me/ https://meteo.co.me/ \
+                     https://www.meteo.co.me/Meteorologija/aws_m.php \
+                     "https://www.meteo.co.me/Meteorologija/aws-graph.php?s=02BAR010&name=Bar&d=12d"; do
+              for ip in -4 -6; do
+                r=$(curl $ip -sS -o /tmp/b -A "$UA" --connect-timeout 15 --max-time 60 \
+                     -w "kod=%{http_code} veza=%{time_connect}s tls=%{time_appconnect}s ukupno=%{time_total}s bajta=%{size_download}" "$u" 2>&1 | tail -1)
+                echo "$ip $u -> $r"
+              done
+            done
+            echo "--- početak odgovora aws_m.php"
+            curl -sS -A "$UA" --connect-timeout 15 --max-time 60 https://www.meteo.co.me/Meteorologija/aws_m.php 2>&1 | head -c 600
+            echo
+            echo "--- poređenje: drugi sajtovi"
+            for u in https://www.ogimet.com/ https://api.open-meteo.com/v1/forecast?latitude=42.1&longitude=19.1&hourly=temperature_2m; do
+              curl -sS -o /dev/null --connect-timeout 15 --max-time 30 -w "$u -> kod=%{http_code} ukupno=%{time_total}s\n" "$u" 2>&1 | tail -1
+            done
+          } > dijagnoza/zhms.txt 2>&1
+          cat dijagnoza/zhms.txt
+      - name: Upis
+        run: bash skripte/upis.sh "Dijagnoza ZHMS" dijagnoza
