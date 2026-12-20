@@ -1,0 +1,70 @@
+name: Prognoza za Bar
+
+# Četiri puta dnevno, poslije glavnih proračuna modela (00, 06, 12 i 18 UTC). Vremena su u UTC:
+# 01:40, 07:40, 13:40 i 19:40 UTC su 02:40, 08:40, 14:40 i 20:40 po zimskom vremenu (ljeti sat kasnije).
+# Arhiva proračuna svih modela ne zavisi od ZHMS-a: ako meteo.co.me ne odgovara, prognoze se ipak čuvaju.
+on:
+  schedule:
+    - cron: '40 1,7,13,19 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: prognoza-bar
+  cancel-in-progress: false
+
+jobs:
+  proracun:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      PROGNOZA_OUT: izlaz
+      PROGNOZA_DATA: docs/data
+      TZ: Europe/Podgorica
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-1.48.0-${{ runner.os }}
+
+      - name: Instalacija
+        run: |
+          pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: Preuzimanje za stranicu (ZHMS i Open-Meteo)
+        id: preuzmi
+        continue-on-error: true
+        run: python skripte/preuzmi.py
+
+      - name: Dnevna arhiva za stranicu
+        if: steps.preuzmi.outcome == 'success'
+        run: python skripte/spremi.py
+
+      - name: Arhiva proračuna svih modela i dopuna starih
+        if: always()
+        run: python skripte/arhiviraj.py
+
+      - name: Statistika (jednom dnevno)
+        if: steps.preuzmi.outcome == 'success'
+        continue-on-error: true
+        run: python skripte/statistika.py
+
+      - name: Vjerovatnoća kiše 1-7 dana (obuka jednom dnevno)
+        if: steps.preuzmi.outcome == 'success'
+        continue-on-error: true
+        run: python skripte/vjerovatnoca.py
+
+      - name: Upis u repozitorijum
+        if: always()
+        run: bash skripte/upis.sh "Proračun" docs/data arhiva cache

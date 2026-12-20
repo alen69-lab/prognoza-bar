@@ -1,0 +1,75 @@
+name: Dopuna arhive
+
+# Ručno (Actions > Dopuna arhive > Run workflow). Dvije stvari:
+#  1. traži od ZHMS-a duži niz satnih mjerenja (ako ZHMS vrati samo 12 dana, ništa se ne dodaje);
+#  2. dopunjuje proračune modela od 00 i 12 UTC iz arhive Open-Meteo, više nego redovni proračun
+#     (ECMWF IFS od 14.3.2024, ostali od 2.4.2026, najviše do 16 dana prije prvog mjerenja).
+# Postojeći dani i runovi se ne mijenjaju.
+on:
+  workflow_dispatch:
+    inputs:
+      dana:
+        description: 'Mjerenja ZHMS: koliko dana unazad (13 do 800)'
+        required: false
+        default: '365'
+      runova:
+        description: 'Koliko starih proračuna modela preuzeti u ovom pokretanju (svaki model i run se broji posebno)'
+        required: false
+        default: '600'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: prognoza-bar
+  cancel-in-progress: false
+
+jobs:
+  dopuna:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      PROGNOZA_OUT: izlaz
+      PROGNOZA_DATA: docs/data
+      TZ: Europe/Podgorica
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Instalacija
+        run: |
+          pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: Preuzimanje dužeg niza mjerenja
+        id: preuzmi
+        continue-on-error: true
+        env:
+          PROGNOZA_DANA: ${{ inputs.dana }}
+        run: python skripte/preuzmi.py
+
+      - name: Dnevna arhiva
+        if: steps.preuzmi.outcome == 'success'
+        run: python skripte/spremi.py
+
+      - name: Dopuna proračuna modela
+        if: always()
+        env:
+          PROGNOZA_NAKNADNO: ${{ inputs.runova }}
+        run: python skripte/arhiviraj.py
+
+      - name: Statistika i obuka iznova
+        if: steps.preuzmi.outcome == 'success'
+        continue-on-error: true
+        run: |
+          python skripte/statistika.py uvijek
+          python skripte/vjerovatnoca.py --obuka
+
+      - name: Upis u repozitorijum
+        if: always()
+        run: bash skripte/upis.sh "Dopuna arhive" docs/data arhiva cache

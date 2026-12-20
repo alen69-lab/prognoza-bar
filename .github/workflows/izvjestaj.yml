@@ -1,0 +1,54 @@
+name: Nedjeljni izvještaj
+
+# Ponedjeljkom u 05:47 UTC (06:47 po zimskom vremenu): analiza cijele arhive i PDF u docs/izvjestaji.
+# Može se pokrenuti i ručno (Actions > Nedjeljni izvještaj > Run workflow).
+on:
+  schedule:
+    - cron: '47 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: prognoza-bar
+  cancel-in-progress: false
+
+jobs:
+  izvjestaj:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PROGNOZA_OUT: izlaz
+      PROGNOZA_DATA: docs/data
+      TZ: Europe/Podgorica
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-1.48.0-${{ runner.os }}
+
+      - name: Instalacija
+        run: |
+          pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: Stanje arhive
+        run: python skripte/arhiviraj.py --sazetak
+
+      - name: Analiza (0-15 dana, kalibracija, model za Bar)
+        run: python skripte/analiza.py
+
+      - name: PDF
+        run: python skripte/izvjestaj.py
+
+      - name: Upis u repozitorijum
+        run: bash skripte/upis.sh "Izvještaj" docs/izvjestaji docs/data/model/analiza.json docs/data/projekat.json

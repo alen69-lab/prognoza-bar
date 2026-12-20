@@ -1,0 +1,409 @@
+#!/usr/bin/env python3
+"""Nedjeljni izvještaj u PDF-u: docs/izvjestaji/izvjestaj-<datum>.pdf i spisak u docs/izvjestaji/index.json.
+
+Čita izlaz/analiza.json (prvo pokrenuti analiza.py), docs/data/projekat.json, docs/data/model/prob_ver.json.
+PDF pravi Chromium (Playwright) iz HTML-a; grafikoni su matplotlib.
+"""
+import base64, datetime, glob, io, json, math, os, sys
+from zoneinfo import ZoneInfo
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+import numpy as np
+
+TZ = ZoneInfo('Europe/Podgorica')
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA = os.environ.get('PROGNOZA_DATA', 'docs/data')
+OUT = os.environ.get('PROGNOZA_OUT', 'izlaz')
+REP = os.path.join(os.path.dirname(DATA), 'izvjestaji')
+NOW = datetime.datetime.now(TZ)
+START = datetime.date(2026, 10, 31)  # first archived day of ZHMS Bar measurements
+PLAN_DAYS = 365
+
+A = json.load(open(os.path.join(OUT, 'analiza.json'), encoding='utf-8'))
+PJ = json.load(open(os.path.join(DATA, 'projekat.json'), encoding='utf-8')) if os.path.exists(os.path.join(DATA, 'projekat.json')) else {}
+PV = json.load(open(os.path.join(DATA, 'model', 'prob_ver.json'), encoding='utf-8')) if os.path.exists(os.path.join(DATA, 'model', 'prob_ver.json')) else {}
+NAMES = {'ecmwf_ifs': 'ECMWF IFS', 'ecmwf_aifs025_single': 'ECMWF AIFS', 'icon_eu': 'ICON-EU', 'icon_global': 'ICON global',
+         'italia_meteo_arpae_icon_2i': 'ICON-2I', 'dmi_harmonie_arome_europe': 'HARMONIE', 'meteofrance_arpege_europe': 'ARPEGE',
+         'ukmo_global_deterministic_10km': 'UKMO', 'gfs_global': 'GFS', 'gem_global': 'GEM', 'sredina': 'Sredina modela',
+         'ecmwf_ifs025': 'ECMWF ENS', 'ecmwf_aifs025': 'AIFS ENS', 'icon_seamless': 'ICON EPS', 'gfs_seamless': 'GEFS',
+         'ukmo_global_ensemble_20km': 'MOGREPS-G', 'ansambl': 'Ansambl 212'}
+ENSN = {'ecmwf_ifs025': 'ECMWF ENS', 'ecmwf_aifs025': 'AIFS ENS', 'icon_seamless': 'ICON EPS', 'gfs_seamless': 'GEFS',
+        'ukmo_global_ensemble_20km': 'MOGREPS-G', 'gem_global': 'GEPS'}
+LOCN = {'bar': 'Bar', '02VIRP20': 'Virpazar', '02ULCN10': 'Ulcinj', '02BUDV20': 'Budva', '02CTNJ10': 'Cetinje', '02PDGR10': 'Podgorica',
+        '02HNOV10': 'Herceg Novi', '02BAR010': 'Bar'}
+PAL = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17']  # validated categorical slots (dataviz reference palette)
+INK, MUTED, GRID = '#191919', '#666666', '#d9d9d9'
+DAYS = ['pon', 'uto', 'sri', 'čet', 'pet', 'sub', 'ned']
+plt.rcParams.update({'font.family': 'DejaVu Sans', 'font.size': 8.5, 'axes.edgecolor': '#999999', 'axes.labelcolor': INK,
+                     'xtick.color': MUTED, 'ytick.color': MUTED, 'axes.spines.top': False, 'axes.spines.right': False,
+                     'axes.grid': True, 'grid.color': GRID, 'grid.linewidth': 0.6, 'legend.frameon': False})
+
+
+def nf(x, d=1):
+    if x is None or (isinstance(x, float) and not math.isfinite(x)):
+        return '–'
+    return f'{x:.{d}f}'.replace('.', ',').replace('-', '−')
+
+
+def pct(x):
+    return '–' if x is None else f'{round(100 * x)}%'
+
+
+def dlab(s):
+    d = datetime.date.fromisoformat(s)
+    return f'{DAYS[d.weekday()]} {d.day}.{d.month}.'
+
+
+def esc(s):
+    return str(s).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+
+
+def fig_png(fig):
+    b = io.BytesIO()
+    fig.savefig(b, format='png', dpi=170, bbox_inches='tight')
+    plt.close(fig)
+    return 'data:image/png;base64,' + base64.b64encode(b.getvalue()).decode()
+
+
+def L_items(byL):
+    return sorted(((int(L), v) for L, v in (byL or {}).items() if v), key=lambda x: x[0])
+
+
+def overall(byL, key='mae'):
+    vals = [(v[key], v['n']) for _, v in L_items(byL) if v.get(key) is not None]
+    n = sum(x[1] for x in vals)
+    return sum(a * b for a, b in vals) / n if n else None
+
+
+def relative(V, m, key):
+    """Mean ratio to the multi-model mean at the same leads, so short-range models are not favoured."""
+    ref = dict(L_items(V.get('sredina')))
+    r = [v[key] / ref[L][key] for L, v in L_items(V[m]) if v.get(key) and L in ref and ref[L].get(key)]
+    return float(np.mean(r)) if r else None
+
+
+def lead_chart(var, key, ylabel, better_low=True, title=''):
+    V = A['ver'].get(var) or {}
+    models = [m for m in V if m != 'sredina' and relative(V, m, key) is not None and sum(v['n'] for _, v in L_items(V[m])) >= 20]
+    if not models:
+        return None
+    rank = sorted(models, key=lambda m: relative(V, m, key) * (1 if better_low else -1))
+    top, rest = rank[:5], rank[5:]
+    fig, ax = plt.subplots(figsize=(7.2, 3.1))
+    for m in rest:
+        xs = [(L, v[key]) for L, v in L_items(V[m]) if v.get(key) is not None and v['n'] >= 5]
+        if xs:
+            ax.plot(*zip(*xs), color='#bdbdbd', lw=1, zorder=1)
+    for i, m in enumerate(top):
+        xs = [(L, v[key]) for L, v in L_items(V[m]) if v.get(key) is not None and v['n'] >= 5]
+        if xs:
+            ax.plot(*zip(*xs), color=PAL[i], lw=2, marker='o', ms=3.5, label=NAMES.get(m, m), zorder=3)
+    if 'sredina' in V:
+        xs = [(L, v[key]) for L, v in L_items(V['sredina']) if v.get(key) is not None and v['n'] >= 5]
+        if xs:
+            ax.plot(*zip(*xs), color=INK, lw=1.6, ls='--', label='Sredina modela', zorder=4)
+    if rest:
+        ax.plot([], [], color='#bdbdbd', lw=1, label='ostali modeli')
+    ax.set_xlabel('dana unaprijed (proračun od 00 UTC)')
+    ax.set_ylabel(ylabel)
+    ax.set_xticks(range(0, 16))
+    ax.legend(ncol=4, fontsize=7.5, loc='upper left', bbox_to_anchor=(0, -0.2))
+    if title:
+        ax.set_title(title, loc='left', fontsize=9.5, color=INK)
+    return fig_png(fig)
+
+
+def ens_chart():
+    E = ((A.get('ver_ansambl') or {}).get('ansambl') or {}).get('P') or {}
+    S = ((A.get('ver_ansambl') or {}).get('ansambl_stari') or {}).get('P') or {}
+    if not E and not S:
+        return None
+    fig, ax = plt.subplots(figsize=(7.2, 2.6))
+    for i, (src, lab) in enumerate(((E, 'Ansambl 212, arhiva po članovima'), (S, 'Ansambl 212, stari snimci (od 6.11.)'))):
+        xs = [(L, v['brier']) for L, v in L_items(src) if v.get('brier') is not None and v['n'] >= 5]
+        if xs:
+            ax.plot(*zip(*xs), color=PAL[i], lw=2, marker='o', ms=3.5, label=lab)
+    cal = A.get('kalibracija', {}).get('P') or {}
+    xs = [(int(L), v['brier_model_bar']) for L, v in cal.items() if v.get('brier_model_bar') is not None and v.get('cv_n', 0) >= 10]
+    if xs:
+        ax.plot(*zip(*sorted(xs)), color=PAL[2], lw=2, marker='s', ms=3.5, label='Model za Bar, statistički (provjera)')
+    ax.set_xlabel('dana unaprijed')
+    ax.set_ylabel('Brierov skor, kiša ≥1 mm')
+    ax.set_xticks(range(0, 16))
+    ax.set_ylim(bottom=0)
+    ax.legend(fontsize=7.5, loc='upper left', bbox_to_anchor=(0, -0.22), ncol=2)
+    return fig_png(fig)
+
+
+def evo_chart(var):
+    EV = A.get('promjena') or {}
+    days = [d for d in A.get('sedmica') or [] if d in EV]
+    if not days:
+        return None
+    fig, axs = plt.subplots(1, len(days), figsize=(7.4, 2.3), sharey=True)
+    axs = np.atleast_1d(axs)
+    ymax = 1
+    for ax, d in zip(axs, days):
+        r = EV[d]
+        for m, byL in (r.get('modeli') or {}).items():
+            xs = [(int(L), v.get(var)) for L, v in byL.items() if v.get(var) is not None]
+            if xs:
+                ax.scatter(*zip(*xs), s=5, color='#bdbdbd', zorder=1, linewidths=0)
+                ymax = max(ymax, max(y for _, y in xs))
+        en = sorted((int(L), v) for L, v in (r.get('ansambl') or {}).items())
+        k = 'p50' if var == 'P' else 'tx50'
+        xs = [(L, v.get(k)) for L, v in en if v.get(k) is not None]
+        if xs:
+            ax.plot(*zip(*xs), color=PAL[0], lw=1.8, zorder=3)
+            ymax = max(ymax, max(y for _, y in xs))
+        if var == 'P':
+            band = [(L, v['p10'], v['p90']) for L, v in en if v.get('p10') is not None]
+            if band:
+                ax.fill_between([b[0] for b in band], [b[1] for b in band], [b[2] for b in band], color=PAL[0], alpha=0.15, lw=0, zorder=2)
+                ymax = max(ymax, max(b[2] for b in band))
+        o = (r.get('obs') or {}).get(var)
+        if o is not None:
+            ax.axhline(o, color=PAL[1], lw=1.6, zorder=4)
+            ymax = max(ymax, o)
+        ax.set_xlim(15.5, -0.5)
+        ax.set_xticks([15, 10, 5, 0])
+        ax.tick_params(labelsize=6.5)
+        ax.set_title(dlab(d) + (f'\nizmj. {nf(o, 1)}' if o is not None else '\nnema mjer.'), fontsize=7.5, color=INK)
+    for ax in axs:
+        ax.set_ylim(0 if var == 'P' else None, ymax * 1.08 if var == 'P' else None)
+    axs[0].set_ylabel('mm/dan' if var == 'P' else '°C')
+    fig.supxlabel('dana unaprijed (lijevo 15, desno isti dan)', fontsize=7.5, color=MUTED)
+    fig.legend(handles=[plt.Line2D([], [], color=PAL[0], lw=1.8, label='ansambl, medijan' + (' i 10–90%' if var == 'P' else '')),
+                        plt.Line2D([], [], color='#bdbdbd', marker='o', lw=0, ms=3, label='pojedinačni modeli'),
+                        plt.Line2D([], [], color=PAL[1], lw=1.6, label='izmjereno ZHMS Bar')],
+               loc='lower center', ncol=3, fontsize=7, bbox_to_anchor=(0.5, -0.12))
+    fig.tight_layout()
+    return fig_png(fig)
+
+
+def jump_chart():
+    J = (A.get('skakanje') or {}).get('TX') or {}
+    if not J:
+        return None
+    longr = [m for m in J if sum(1 for v in J[m].values() if v.get('n', 0) >= 5) >= 8]  # colour the models that reach a week or more
+    rank = sorted(longr, key=lambda m: np.mean([v['skok'] for v in J[m].values() if v.get('skok') is not None]))
+    rank += [m for m in J if m not in longr]
+    fig, ax = plt.subplots(figsize=(7.2, 2.5))
+    drawn = 0
+    for i, m in enumerate(rank[:min(5, len(longr))]):
+        xs = [(int(L), v['skok']) for L, v in J[m].items() if v.get('skok') is not None and v['n'] >= 5]
+        if xs:
+            ax.plot(*zip(*sorted(xs)), color=PAL[i], lw=2, marker='o', ms=3, label=NAMES.get(m, m)); drawn += 1
+    for m in rank[min(5, len(longr)):]:
+        xs = [(int(L), v['skok']) for L, v in J[m].items() if v.get('skok') is not None and v['n'] >= 5]
+        if xs:
+            ax.plot(*zip(*sorted(xs)), color='#bdbdbd', lw=1); drawn += 1
+    if not drawn:
+        plt.close(fig)
+        return None
+    ax.set_xlabel('dana unaprijed')
+    ax.set_ylabel('promjena Tmax od juče, °C')
+    ax.set_xticks(range(0, 15))
+    if longr:
+        ax.legend(ncol=5, fontsize=7.5, loc='upper left', bbox_to_anchor=(0, -0.22))
+    return fig_png(fig)
+
+
+def table(head, rows, cls=''):
+    h = ''.join(f'<th>{c}</th>' for c in head)
+    b = ''.join('<tr>' + ''.join(f'<td>{c}</td>' for c in r) + '</tr>' for r in rows)
+    return f'<table class="{cls}"><thead><tr>{h}</tr></thead><tbody>{b}</tbody></table>'
+
+
+def main():
+    os.makedirs(REP, exist_ok=True)
+    idx_p = os.path.join(REP, 'index.json')
+    idx = json.load(open(idx_p, encoding='utf-8')) if os.path.exists(idx_p) else []
+    week = A.get('sedmica') or []
+    n_rep = len([x for x in idx if x.get('datum') != NOW.date().isoformat()]) + 1
+    day_no = (NOW.date() - START).days
+    M = A.get('mjerenja') or {}
+    g = A.get('grupe') or {}
+
+    # --- section: the week in measurements
+    obs = A.get('obs_sedmica') or {}
+    rows = []
+    for d in week:
+        o = (obs.get('bar') or {}).get(d) or {}
+        rain_st = ' · '.join(f'{LOCN[c][:3]} {nf((obs.get(c) or {}).get(d, {}).get("P") if (obs.get(c) or {}).get(d) else None, 1)}'
+                             for c in ('02BUDV20', '02ULCN10', '02VIRP20', '02CTNJ10'))
+        rows.append([dlab(d), nf(o.get('P'), 1), nf(o.get('TX'), 1), nf(o.get('TN'), 1), nf(o.get('RH'), 0), nf(o.get('W'), 0), nf(o.get('GX'), 0), rain_st])
+    t_week = table(['Dan', 'Kiša mm', 'Max °C', 'Min °C', 'Vlažnost %', 'Vjetar km/h', 'Udar km/h', 'Kiša na stanicama, mm (Budva, Ulcinj, Virpazar, Cetinje)'], rows)
+    tot = [(obs.get('bar') or {}).get(d, {}).get('P') for d in week]
+    tot = [x for x in tot if x is not None]
+    wsum = f'U Baru je ove sedmice izmjereno {nf(sum(tot), 1)} mm kiše u {sum(1 for x in tot if x >= 1)} kišnih dana (≥1 mm), od {len(tot)} dana sa kompletnim mjerenjem.' if tot else 'Ove sedmice nema kompletnih dnevnih mjerenja kiše za Bar.'
+
+    # --- section: data collection
+    R = PJ.get('runovi') or {}
+    wk0 = week[0] if week else NOW.date().isoformat()
+    rows = []
+    for m, info in sorted(R.items(), key=lambda x: NAMES.get(x[0], x[0])):
+        files = glob.glob(os.path.join(ROOT, 'arhiva', 'runovi', m, '*', '*.json.gz'))
+        this = sum(1 for f in files if os.path.basename(f)[:10] >= wk0)
+        rows.append([NAMES.get(m, m), str(this), str(info.get('n')), (info.get('prvi') or '')[:10], (info.get('posljednji') or '').replace('T', ' ') + ' UTC'])
+    t_runs = table(['Model', 'Runova ove sedmice', 'Ukupno', 'Prvi run', 'Posljednji run'], rows) if rows else '<p>Arhiva runova je još prazna.</p>'
+    E = PJ.get('ansambl') or {}
+    ens_line = ' · '.join(f'{ENSN.get(m, m)} {n}' for m, n in sorted(E.items())) or 'još nema'
+    obs_rows = []
+    for c, o in sorted((PJ.get('mjerenja') or {}).items()):
+        obs_rows.append([LOCN.get(c, c), str(o.get('sati')), (o.get('od') or '')[:10], (o.get('do') or '')[:16].replace('T', ' '), str(o.get('qc'))])
+    t_obs = table(['Stanica', 'Sati u arhivi', 'Od', 'Do (UTC)', 'Označeno kontrolom'], obs_rows) if obs_rows else '<p>Satna arhiva mjerenja još nije počela.</p>'
+    nk = PJ.get('naknadno') or {}
+    nd = PJ.get('nedostaje') or {}
+
+    # --- section: accuracy by lead
+    ch_tx = lead_chart('TX', 'mae', 'prosječna greška, °C', title='Najviša dnevna temperatura u Baru')
+    ch_tn = lead_chart('TN', 'mae', 'prosječna greška, °C', title='Najniža dnevna temperatura u Baru')
+    ch_p = lead_chart('P', 'tacno', 'tačno kiša/suvo (≥1 mm)', better_low=False, title='Kiša ili suvo u Baru (dan sa ≥1 mm)')
+    ch_pm = lead_chart('P', 'mae', 'prosječna greška, mm/dan', title='Količina kiše u Baru')
+    ch_e = ens_chart()
+    best_lines = []
+    for var, lab, unit in (('TX', 'najvišu temperaturu', '°C'), ('TN', 'najnižu temperaturu', '°C'), ('P', 'količinu kiše', 'mm')):
+        for grp, r in (g.get(var) or {}).items():
+            if r.get('najbolji'):
+                best_lines.append([lab, grp, NAMES.get(r['najbolji'], r['najbolji']), f'{nf(r.get("mae_najbolji"), 2)} {unit}', f'{nf(r.get("mae_sredina"), 2)} {unit}'])
+    t_best = table(['Za', 'Dana unaprijed', 'Najtačniji model', 'Njegova greška', 'Sredina modela'], best_lines) if best_lines else '<p>Još nema dovoljno parova prognoza i mjerenja.</p>'
+
+    # --- section: how forecasts changed
+    ch_evp, ch_evt, ch_j = evo_chart('P'), evo_chart('TX'), jump_chart()
+
+    # --- section: calibration and the Bar model
+    cal_rows = []
+    for var, lab, unit in (('TX', 'Max temperatura', '°C'), ('TN', 'Min temperatura', '°C')):
+        for grp, r in (g.get(var) or {}).items():
+            if r.get('mae_model_bar') is None:
+                continue
+            ml = (r.get('ml') or {}).get('mae')
+            cands = {'najbolji model': r.get('mae_najbolji_cv'), 'pomak': r.get('mae_pomak_cv'), 'sredina': r.get('mae_sredina_cv'), 'model Bar': r.get('mae_model_bar'), 'ML': ml}
+            win = min((k for k, v in cands.items() if v is not None), key=lambda k: cands[k])
+            cal_rows.append([lab, grp, str(r.get('cv_n')), nf(r.get('mae_najbolji_cv'), 2), nf(r.get('mae_pomak_cv'), 2), nf(r.get('mae_sredina_cv'), 2),
+                             f'<b>{nf(r.get("mae_model_bar"), 2)}</b>', nf(ml, 2), win])
+    for grp, r in (g.get('P') or {}).items():
+        if r.get('brier_model_bar') is None:
+            continue
+        ml = (r.get('ml') or {}).get('brier')
+        cands = {'udio modela': r.get('brier_udio_modela_cv'), 'ansambl': r.get('brier_ansambl_cv'), 'model Bar': r.get('brier_model_bar_ens_dani') if r.get('brier_ansambl_cv') is not None else r.get('brier_model_bar'), 'ML': ml}
+        win = min((k for k, v in cands.items() if v is not None), key=lambda k: cands[k])
+        cal_rows.append(['Kiša ≥1 mm (Brier)', grp, str(r.get('cv_n')), nf(r.get('brier_udio_modela_cv'), 3), '–', nf(r.get('brier_ansambl_cv'), 3),
+                         f'<b>{nf(r.get("brier_model_bar"), 3)}</b>', nf(ml, 3), win])
+    t_cal = table(['Veličina', 'Dana unaprijed', 'Provjereno dana', 'Najbolji model', 'Najbolji + pomak', 'Sredina / ansambl', 'Model za Bar', 'Model za Bar, ML', 'Najbolje'], cal_rows) if cal_rows else ''
+    CAL = A.get('kalibracija') or {}
+    cal_days = max((v.get('dana', 0) for var in CAL.values() for v in var.values()), default=0)
+    ML = A.get('ml') or {}
+    pv = (PV.get('ver') or {}).get('1-3') or {}
+    ba = pv.get('bar_ansambl') or {}
+    pv_line = ''
+    if ba.get('komb') and ba.get('trenutno'):
+        pv_line = (f'Metode vjerovatnoće za 1–3 dana (Bar, {ba.get("n")} provjerenih prognoza): kombinacija Brier {nf(ba["komb"]["b1"], 3)}, '
+                   f'ansambl sa dosadašnjom kalibracijom {nf(ba["trenutno"]["b1"], 3)}.')
+
+    # --- phases
+    obs_days = M.get('bar_dana') or 0
+    fc_days = A.get('dana_s_prognozom') or 0
+    prog = lambda have, need: f'{have} dana, uslov ispunjen' if have >= need else f'{have} od {need} dana'
+    phases = [('Faza 1 · prikupljanje i verifikacija', 'traje od početka', min(1, day_no / PLAN_DAYS), f'dan {day_no} od {PLAN_DAYS}'),
+              ('Faza 2 · kalibracija po danu unaprijed', 'uslov: 30 dana s prognozom i mjerenjem', min(1, fc_days / 30), prog(fc_days, 30)),
+              ('Faza 3 · model za Bar, mašinsko učenje', f'uslov: {ML.get("potrebno", 120)} dana', min(1, (ML.get('dana') or 0) / (ML.get('potrebno') or 120)), prog(ML.get('dana') or 0, ML.get('potrebno') or 120)),
+              ('Cilj · godina dana, sva godišnja doba', '365 dana mjerenja', min(1, obs_days / 365), prog(obs_days, 365))]
+    ph_html = ''.join(f'<div class="ph"><div class="ph-t"><b>{esc(a)}</b><span>{esc(c)}</span></div><div class="bar"><span style="width:{round(100 * p)}%"></span></div><small>{esc(b)}</small></div>' for a, b, p, c in phases)
+
+    img = lambda src, alt: f'<img src="{src}" alt="{esc(alt)}">' if src else '<p class="muted">Grafikon će se pojaviti kad bude dovoljno podataka.</p>'
+    period = f'{dlab(week[0])} – {dlab(week[-1])}{datetime.date.fromisoformat(week[-1]).year}.' if week else ''
+    html = f"""<!doctype html><html lang="sr-ME"><head><meta charset="utf-8"><title>Prognoza za Bar · izvještaj {n_rep}</title>
+<style>
+@page{{size:A4;margin:16mm 15mm 16mm 15mm}}
+body{{font-family:'DejaVu Sans',Arial,sans-serif;color:{INK};font-size:9.6pt;line-height:1.42}}
+h1{{font-size:20pt;margin:0 0 2px;letter-spacing:-.01em}} h2{{font-size:13pt;margin:20px 0 6px;border-bottom:1.5px solid {INK};padding-bottom:3px;break-after:avoid}}
+h3{{font-size:10.5pt;margin:12px 0 4px;break-after:avoid}}
+.sub{{color:{MUTED};margin:0 0 12px}} .muted{{color:{MUTED}}} p{{margin:4px 0 8px;max-width:170mm}}
+table{{border-collapse:collapse;width:100%;font-size:8.2pt;margin:6px 0 10px;break-inside:avoid}}
+th{{text-align:left;font-weight:600;color:{MUTED};border-bottom:1px solid #999;padding:3px 4px}} td{{border-bottom:1px solid #e3e3e3;padding:3px 4px;font-variant-numeric:tabular-nums}}
+img{{width:100%;break-inside:avoid;page-break-inside:avoid;margin:4px 0;display:block}}
+.ph{{margin:6px 0}} .ph-t{{display:flex;justify-content:space-between}} .ph-t span{{color:{MUTED}}}
+.bar{{height:7px;background:#eceff1;border-radius:4px;overflow:hidden;margin:2px 0}} .bar span{{display:block;height:100%;background:{PAL[0]}}}
+.ph small{{color:{MUTED}}} .box{{border:1px solid #d0d6db;border-radius:6px;padding:8px 10px;margin:8px 0;break-inside:avoid}}
+.k{{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0}} .k div{{border:1px solid #d0d6db;border-radius:6px;padding:6px 8px}}
+.k b{{display:block;font-size:14pt}} .k span{{color:{MUTED};font-size:8pt}} .pb{{break-before:page}}
+</style></head><body>
+{'<p style="border:2px solid #ec4647;color:#ec4647;padding:6px 10px;font-weight:600">PRIMJER IZGLEDA. Brojevi su iz simuliranih podataka, ovo nije stvarna analiza.</p>' if os.environ.get('PROGNOZA_PRIMJER') else ''}
+<h1>Prognoza za Bar · izvještaj br. {n_rep}</h1>
+<p class="sub">Sedmica {period} · napravljeno {NOW.strftime('%d.%m.%Y. u %H:%M')} · dan {day_no} projekta (arhiva mjerenja od 31.10.2026.)</p>
+<div class="k">
+ <div><b>{obs_days}</b><span>dana mjerenja u Baru</span></div>
+ <div><b>{sum((v or {}).get('n', 0) for v in R.values())}</b><span>arhiviranih runova modela</span></div>
+ <div><b>{sum(E.values()) if E else 0}</b><span>runova ansambla po članovima</span></div>
+ <div><b>{nf(PJ.get('mb'), 0)} MB</b><span>veličina arhive</span></div>
+</div>
+{ph_html}
+
+<h2>1. Sedmica u mjerenjima</h2>
+<p>{esc(wsum)}</p>
+{t_week}
+
+<h2>2. Prikupljanje podataka</h2>
+<p>Svaki proračun svakog modela čuva se jednom, za Bar i 6 stanica, po satu prva 3 dana i u blokovima od 3 h do 15–16 dana. Ansambl se čuva po članovima, proračuni od 00 i 12 UTC. Stari proračuni od 00 i 12 UTC dopunjuju se iz arhive Open-Meteo: {esc(nk.get('stanje') or 'nema podataka')}{'; ne postoji u arhivi: ' + esc(', '.join(f'{NAMES.get(m, m)} {n}' for m, n in nd.items())) if nd else ''}.</p>
+{t_runs}
+<p>Ansambl, broj arhiviranih proračuna: {esc(ens_line)}.</p>
+{t_obs}
+<p class="muted">Kontrola kvaliteta ne briše vrijednosti, samo ih označava (van opsega, skok veći od 8 °C za sat, ista temperatura 12 h). Označene vrijednosti se ne koriste u provjeri. Ukupno označeno: {M.get('qc_oznaceno', 0)}.</p>
+
+<h2>3. Tačnost po danu unaprijed</h2>
+<p>Svaki model je upoređen sa mjerenjem stanice ZHMS Bar za svaki dan unaprijed, od istog dana do 15 dana ranije. Uzet je proračun od 00 UTC izdat toliko dana prije. U boji je pet modela koji su, u odnosu na sredinu svih modela na istim danima unaprijed, bili najbolji. Ostali su sivi, a crtkana linija je sredina svih modela. Modeli visoke rezolucije (ICON-2I, HARMONIE, ICON-EU, ARPEGE) idu samo 2–5 dana unaprijed.</p>
+{img(ch_tx, 'Greška najviše temperature po danu unaprijed')}
+{img(ch_tn, 'Greška najniže temperature po danu unaprijed')}
+{img(ch_p, 'Tačnost kiša/suvo po danu unaprijed')}
+{img(ch_pm, 'Greška količine kiše po danu unaprijed')}
+<h3>Ansambl: šansa za kišu</h3>
+<p>Brierov skor je prosječna kvadratna greška šanse za dan sa ≥1 mm: 0 je savršeno, 0,25 je koliko vrijedi stalno reći 50%.</p>
+{img(ch_e, 'Brierov skor ansambla po danu unaprijed')}
+{t_best}
+
+<h2>4. Kako se prognoza mijenjala</h2>
+<p>Za svaki dan prošle sedmice: šta su modeli i ansambl prognozirali 15, 14, … 0 dana ranije, i šta je izmjereno. Lijevo je najranija prognoza, desno ona sa istog dana.</p>
+<h3>Kiša</h3>
+{img(ch_evp, 'Promjena prognoze kiše')}
+<h3>Najviša temperatura</h3>
+{img(ch_evt, 'Promjena prognoze temperature')}
+<h3>Koliko prognoza skače od proračuna do proračuna</h3>
+<p>Prosječna promjena prognoze najviše temperature za isti dan, između proračuna od 00 UTC u dva uzastopna dana. U boji su globalni modeli koji idu nedjelju dana i više, sivo su modeli kraćeg dometa. Manje znači mirniju prognozu, što nije isto što i tačnija.</p>
+{img(ch_j, 'Skakanje prognoze između proračuna')}
+
+<h2>5. Kalibracija i model za Bar</h2>
+<p>Model za Bar, statistički: za temperaturu je to višemodelska regresija na svim modelima, sredini ansambla i dijelu godine. Za kišu je logistička regresija na udjelu modela, sredini količine i šansi ansambla. Za svaki dan unaprijed obučava se posebno, i to samo na danima prije provjeravane sedmice. „Najbolji + pomak“ znači da se modelu koji je bio najbolji na danima obuke oduzme prosječna greška iz zadnjih 30 dana. Kalibracija za neki dan unaprijed važi tek od 30 dana podataka. Sada ih ima najviše {cal_days}.</p>
+{t_cal or '<p class="muted">Tabela se puni kad za neki dan unaprijed bude više od 30 dana sa prognozom i mjerenjem.</p>'}
+<div class="box"><b>Model za Bar, mašinsko učenje.</b> {esc(ML.get('zasto') or 'Aktivno: gradient boosting na svim modelima, svim veličinama, šansi ansambla, danu unaprijed i dijelu godine; provjera po mjesecima, obuka samo na ranijim mjesecima.')}</div>
+<p>{esc(pv_line)}</p>
+
+<h2>6. Šta slijedi</h2>
+<p>Prikupljanje ide dalje 4 puta dnevno za prognoze i svaki sat za mjerenja. Pojedine faze se uključuju same kad podaci dostignu uslove iz zaglavlja. Pravi sud o tome koji je model najbolji za Bar daje tek arhiva koja pokriva sva godišnja doba, jer se greške modela ljeti i zimi razlikuju.</p>
+
+<h2>Pojmovi</h2>
+<p><b>Dan unaprijed</b>: razlika između ciljanog dana i datuma proračuna od 00 UTC (0 = prognoza za isti dan). <b>Prosječna greška</b>: srednja apsolutna razlika prognoze i mjerenja. <b>Tačno kiša/suvo</b>: udio dana u kojima je prognoza tačno rekla da li će pasti ≥1 mm. <b>Brierov skor</b>: srednja kvadratna greška šanse. <b>Provjera</b>: metoda se ocjenjuje samo na danima koje u obuci nije vidjela.</p>
+<p class="muted">Izvori: mjerenja ZHMS (meteo.co.me); modeli i ansambli preko Open-Meteo (CC BY 4.0): ECMWF, DWD, Arpae, DMI, Météo-France, Met Office, NOAA, ECCC.</p>
+</body></html>"""
+    hp = os.path.join(OUT, 'izvjestaj.html')
+    open(hp, 'w', encoding='utf-8').write(html)
+    name = f'izvjestaj-{NOW.date().isoformat()}.pdf'
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        pg = b.new_page()
+        pg.set_content(html, wait_until='load')
+        pg.pdf(path=os.path.join(REP, name), format='A4', print_background=True,
+               display_header_footer=True, header_template='<span></span>',
+               footer_template='<div style="font-size:7pt;color:#888;width:100%;text-align:center">Prognoza za Bar · izvještaj ' + str(n_rep) + ' · strana <span class="pageNumber"></span> od <span class="totalPages"></span></div>',
+               margin={'top': '16mm', 'bottom': '16mm', 'left': '15mm', 'right': '15mm'})
+        b.close()
+    idx = [x for x in idx if x.get('datum') != NOW.date().isoformat()]
+    idx.insert(0, {'datum': NOW.date().isoformat(), 'fajl': name, 'br': n_rep, 'od': week[0] if week else None, 'do': week[-1] if week else None})
+    json.dump(idx, open(idx_p, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    print('izvještaj:', os.path.join(REP, name))
+
+
+main()

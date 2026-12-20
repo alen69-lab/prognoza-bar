@@ -1,0 +1,49 @@
+name: Mjerenja ZHMS svaki sat
+
+# Svaki sat u :37: posljednja mjerenja stanica ZHMS (s udarima vjetra), satne serije svih veličina
+# (spajaju se u arhivu najviše svakih 6 sati) i procjena kiše za naredna 3 sata za stranicu.
+on:
+  schedule:
+    - cron: '37 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: zhms-uzivo
+  cancel-in-progress: false
+
+jobs:
+  mjerenja:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PROGNOZA_OUT: izlaz
+      PROGNOZA_DATA: docs/data
+      TZ: Europe/Podgorica
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-1.48.0-${{ runner.os }}
+
+      - name: Instalacija
+        run: |
+          pip install playwright==1.48.0
+          python -m playwright install --with-deps chromium
+
+      - name: Mjerenja ZHMS
+        run: python skripte/preuzmi.py uzivo
+
+      - name: Arhiva mjerenja i stanje sada
+        run: python skripte/uzivo.py
+
+      - name: Upis u repozitorijum
+        run: bash skripte/upis.sh "Mjerenja" arhiva/zivo arhiva/mjerenja arhiva/_stanje_mjerenja.json docs/data/now.json
