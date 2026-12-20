@@ -1,7 +1,7 @@
 name: Dijagnoza ZHMS
 
-# Provjera mreže prema meteo.co.me sa GitHub servera. Pokreće se sama kad se ovaj fajl promijeni,
-# ili ručno. Rezultat se upisuje u dijagnoza/zhms.txt. (v3)
+# Provjera mreže sa GitHub servera: meteo.co.me, SYNOP Bar (13461) preko OGIMET-a i Meteostata, Open-Meteo.
+# Pokreće se sama kad se ovaj fajl promijeni, ili ručno. Rezultat se upisuje u dijagnoza/izvori.txt. (v4)
 on:
   push:
     paths: ['.github/workflows/dijagnoza.yml']
@@ -13,55 +13,31 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Test
         run: |
           mkdir -p dijagnoza
-          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
           {
             echo "vrijeme: $(date -u '+%Y-%m-%d %H:%M UTC')"
-            echo "--- runner"
-            curl -s -m 15 https://ipinfo.io/json | grep -E '"(ip|city|region|country|org)"' || echo "ipinfo nedostupan"
-            echo "--- DNS"
-            getent ahosts www.meteo.co.me | head -4 || echo "DNS www.meteo.co.me nije razriješen"
-            getent ahosts meteo.co.me | head -4 || echo "DNS meteo.co.me nije razriješen"
-            echo "--- TCP (10 s)"
-            for p in 443 80; do timeout 12 bash -c "</dev/tcp/www.meteo.co.me/$p" && echo "port $p: otvoren" || echo "port $p: nema veze"; done
-            echo "--- HTTP"
-            for u in https://www.meteo.co.me/ http://www.meteo.co.me/ https://meteo.co.me/ \
-                     https://www.meteo.co.me/Meteorologija/aws_m.php \
-                     "https://www.meteo.co.me/Meteorologija/aws-graph.php?s=02BAR010&name=Bar&d=12d"; do
-              for ip in -4 -6; do
-                r=$(curl $ip -sS -o /tmp/b -A "$UA" --connect-timeout 15 --max-time 60 \
-                     -w "kod=%{http_code} veza=%{time_connect}s tls=%{time_appconnect}s ukupno=%{time_total}s bajta=%{size_download}" "$u" 2>&1 | tail -1)
-                echo "$ip $u -> $r"
-              done
-            done
-            echo "--- početak odgovora aws_m.php"
-            curl -sS -A "$UA" --connect-timeout 15 --max-time 60 https://www.meteo.co.me/Meteorologija/aws_m.php 2>&1 | head -c 600
-            echo
-            echo "--- poređenje: drugi sajtovi"
-            for u in 'https://www.ogimet.com/' 'https://api.open-meteo.com/v1/forecast?latitude=42.1&longitude=19.1&hourly=temperature_2m'; do
-              curl -sS -o /dev/null --connect-timeout 15 --max-time 30 -w "$u -> kod=%{http_code} ukupno=%{time_total}s\n" "$u" 2>&1 | tail -1
-            done
-          } > dijagnoza/zhms.txt 2>&1
-          cat dijagnoza/zhms.txt
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Chromium bez i sa dopunjenim lancem sertifikata
-        run: |
-          pip install -q playwright==1.48.0 && python -m playwright install --with-deps chromium > /dev/null 2>&1
-          {
-            echo "--- Chromium, kako je sada"
-            timeout 200 python skripte/dijagnoza_pw.py 2>&1
-            echo "--- dopuna lanca (skripte/zhms_sertifikat.sh)"
-            bash skripte/zhms_sertifikat.sh 2>&1
-            echo "--- Chromium poslije dopune"
-            timeout 200 python skripte/dijagnoza_pw.py 2>&1
-          } >> dijagnoza/zhms.txt 2>&1
-          tail -20 dijagnoza/zhms.txt
+            curl -s -m 15 https://ipinfo.io/json | grep -E '"(ip|region|org)"' || true
+            echo "--- meteo.co.me"
+            timeout 12 bash -c "</dev/tcp/www.meteo.co.me/443" && echo "port 443: otvoren" || echo "port 443: nema veze"
+            echo "--- OGIMET, SYNOP 13461 Bar, zadnja 2 dana"
+            E=$(date -u +%Y%m%d%H00); B=$(date -u -d '2 days ago' +%Y%m%d%H00)
+            curl -sS -m 40 "https://www.ogimet.com/cgi-bin/getsynop?block=13461&begin=$B&end=$E" > /tmp/s1.txt 2>&1; echo "redova: $(wc -l < /tmp/s1.txt)"; head -5 /tmp/s1.txt; tail -2 /tmp/s1.txt
+            echo "--- OGIMET, 13461, 15.3.2024"
+            curl -sS -m 40 "https://www.ogimet.com/cgi-bin/getsynop?block=13461&begin=202403150000&end=202403160000" > /tmp/s2.txt 2>&1; echo "redova: $(wc -l < /tmp/s2.txt)"; head -3 /tmp/s2.txt
+            echo "--- OGIMET, ostale stanice CG (blok 134), zadnjih 6 sati"
+            B6=$(date -u -d '6 hours ago' +%Y%m%d%H00)
+            curl -sS -m 40 "https://www.ogimet.com/cgi-bin/getsynop?block=134&begin=$B6&end=$E" 2>&1 | cut -c1-60 | head -20
+            echo "--- Meteostat bulk, satno, 13461"
+            curl -sS -m 60 -o /tmp/m.csv.gz -w "kod=%{http_code} bajta=%{size_download}\n" https://bulk.meteostat.net/v2/hourly/13461.csv.gz
+            (zcat /tmp/m.csv.gz | head -2; echo ...; zcat /tmp/m.csv.gz | tail -3; echo "redova: $(zcat /tmp/m.csv.gz | wc -l)") 2>&1 | head -8
+            echo "--- Open-Meteo (3 poziva)"
+            for i in 1 2 3; do curl -sS -o /dev/null -m 20 -w "kod=%{http_code} " 'https://api.open-meteo.com/v1/forecast?latitude=42.1&longitude=19.1&hourly=temperature_2m'; sleep 2; done; echo
+          } > dijagnoza/izvori.txt 2>&1
+          cat dijagnoza/izvori.txt
       - name: Upis
-        run: bash skripte/upis.sh "Dijagnoza ZHMS" dijagnoza
+        run: bash skripte/upis.sh "Dijagnoza izvora" dijagnoza
