@@ -1,7 +1,7 @@
 name: Dijagnoza ZHMS
 
 # Provjera mreže prema meteo.co.me sa GitHub servera. Pokreće se sama kad se ovaj fajl promijeni,
-# ili ručno. Rezultat se upisuje u dijagnoza/zhms.txt. (v2)
+# ili ručno. Rezultat se upisuje u dijagnoza/zhms.txt. (v3)
 on:
   push:
     paths: ['.github/workflows/dijagnoza.yml']
@@ -13,7 +13,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Test
@@ -48,5 +48,20 @@ jobs:
             done
           } > dijagnoza/zhms.txt 2>&1
           cat dijagnoza/zhms.txt
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Chromium bez i sa dopunjenim lancem sertifikata
+        run: |
+          pip install -q playwright==1.48.0 && python -m playwright install --with-deps chromium > /dev/null 2>&1
+          {
+            echo "--- Chromium, kako je sada"
+            timeout 200 python skripte/dijagnoza_pw.py 2>&1
+            echo "--- dopuna lanca (skripte/zhms_sertifikat.sh)"
+            bash skripte/zhms_sertifikat.sh 2>&1
+            echo "--- Chromium poslije dopune"
+            timeout 200 python skripte/dijagnoza_pw.py 2>&1
+          } >> dijagnoza/zhms.txt 2>&1
+          tail -20 dijagnoza/zhms.txt
       - name: Upis
         run: bash skripte/upis.sh "Dijagnoza ZHMS" dijagnoza
