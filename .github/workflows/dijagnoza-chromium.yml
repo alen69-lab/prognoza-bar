@@ -1,0 +1,39 @@
+name: Dijagnoza Chromium i sertifikat
+
+# Da li Chromium otvara meteo.co.me prije i poslije dopune lanca sertifikata (provjera ostaje uključena).
+# Pokreće se sama kad se ovaj fajl promijeni, ili ručno. Rezultat: dijagnoza/chromium.txt
+on:
+  push:
+    paths: ['.github/workflows/dijagnoza-chromium.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test
+        run: |
+          mkdir -p dijagnoza
+          pip install -q playwright==1.48.0 && python -m playwright install --with-deps chromium > /dev/null 2>&1
+          {
+            echo "vrijeme: $(date -u '+%Y-%m-%d %H:%M UTC')"
+            curl -s -m 15 https://ipinfo.io/json | grep -E '"(ip|region|org)"' || true
+            timeout 12 bash -c "</dev/tcp/www.meteo.co.me/443" && echo "port 443: otvoren" || echo "port 443: nema veze"
+            echo "--- Chromium, kako je sada"
+            timeout 120 python skripte/dijagnoza_pw.py 2>&1
+            echo "--- dopuna lanca"
+            bash skripte/zhms_sertifikat.sh 2>&1
+            echo "--- Chromium poslije dopune"
+            timeout 120 python skripte/dijagnoza_pw.py 2>&1
+          } > dijagnoza/chromium.txt 2>&1
+          cat dijagnoza/chromium.txt
+      - name: Upis
+        run: bash skripte/upis.sh "Dijagnoza Chromium" dijagnoza

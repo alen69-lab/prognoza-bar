@@ -39,6 +39,9 @@ jobs:
           pip install playwright==1.48.0
           python -m playwright install --with-deps chromium
 
+      - name: Dopuna lanca sertifikata ZHMS (provjera ostaje uključena)
+        run: bash skripte/zhms_sertifikat.sh
+
       - name: Mjerenja ZHMS
         run: python skripte/preuzmi.py uzivo
 

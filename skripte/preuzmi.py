@@ -24,13 +24,13 @@ async def open_zhms(p):
     browser = await p.chromium.launch()
     page = await browser.new_page(locale='sr-ME', timezone_id='Europe/Podgorica')
     last = None
-    for _ in range(3):
+    for _ in range(2):
         try:
-            await page.goto('https://www.meteo.co.me/', wait_until='domcontentloaded', timeout=120000)
+            await page.goto('https://www.meteo.co.me/', wait_until='domcontentloaded', timeout=60000)
             return browser, page
         except Exception as e:  # ZHMS sajt zna da odgovara sporo
             last = e
-            await asyncio.sleep(20)
+            await asyncio.sleep(15)
     raise SystemExit(f'meteo.co.me nije dostupan: {last}')
 
 

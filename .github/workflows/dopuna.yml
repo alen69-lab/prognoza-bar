@@ -46,6 +46,9 @@ jobs:
           pip install -r requirements.txt
           python -m playwright install --with-deps chromium
 
+      - name: Dopuna lanca sertifikata ZHMS (provjera ostaje uključena)
+        run: bash skripte/zhms_sertifikat.sh
+
       - name: Preuzimanje dužeg niza mjerenja
         id: preuzmi
         continue-on-error: true
