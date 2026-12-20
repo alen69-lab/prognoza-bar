@@ -1,0 +1,39 @@
+vrijeme: 2026-12-20 21:26 UTC
+--- runner
+  "ip": "74.249.63.119",
+  "city": "Boydton",
+  "region": "Virginia",
+  "country": "US",
+  "org": "AS8075 Microsoft Corporation",
+--- DNS
+195.66.163.23   STREAM www.meteo.co.me
+195.66.163.23   DGRAM  
+195.66.163.23   RAW    
+195.66.163.23   STREAM meteo.co.me
+195.66.163.23   DGRAM  
+195.66.163.23   RAW    
+--- TCP (10 s)
+port 443: otvoren
+port 80: otvoren
+--- HTTP
+-4 https://www.meteo.co.me/ -> kod=000 veza=0.119130s tls=0.000000s ukupno=0.241282s bajta=0
+-6 https://www.meteo.co.me/ -> kod=000 veza=0.000000s tls=0.000000s ukupno=0.255826s bajta=0
+-4 http://www.meteo.co.me/ -> kod=301 veza=0.119816s tls=0.000000s ukupno=0.240685s bajta=353
+-6 http://www.meteo.co.me/ -> kod=000 veza=0.000000s tls=0.000000s ukupno=0.256900s bajta=0
+-4 https://meteo.co.me/ -> kod=000 veza=0.122072s tls=0.000000s ukupno=0.246970s bajta=0
+-6 https://meteo.co.me/ -> kod=000 veza=0.000000s tls=0.000000s ukupno=0.255891s bajta=0
+-4 https://www.meteo.co.me/Meteorologija/aws_m.php -> kod=000 veza=0.126056s tls=0.000000s ukupno=0.254097s bajta=0
+-6 https://www.meteo.co.me/Meteorologija/aws_m.php -> kod=000 veza=0.000000s tls=0.000000s ukupno=0.003225s bajta=0
+-4 https://www.meteo.co.me/Meteorologija/aws-graph.php?s=02BAR010&name=Bar&d=12d -> kod=000 veza=0.128302s tls=0.000000s ukupno=0.258719s bajta=0
+-6 https://www.meteo.co.me/Meteorologija/aws-graph.php?s=02BAR010&name=Bar&d=12d -> kod=000 veza=0.000000s tls=0.000000s ukupno=0.255904s bajta=0
+--- početak odgovora aws_m.php
+curl: (60) SSL certificate OpenSSL verify result: unable to get local issuer certificate (20)
+More details here: https://curl.se/docs/sslcerts.html
+
+curl failed to verify the legitimacy of the server and therefore could not
+establish a secure connection to it. To learn more about this situation and
+how to fix it, please visit the webpage mentioned above.
+
+--- poređenje: drugi sajtovi
+https://www.ogimet.com/ -> kod=200 ukupno=0.368893s
+https://api.open-meteo.com/v1/forecast?latitude=42.1&longitude=19.1&hourly=temperature_2m -> kod=200 ukupno=0.090327s
