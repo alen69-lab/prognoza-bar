@@ -1,10 +1,10 @@
-vrijeme: 2026-12-20 21:26 UTC
+vrijeme: 2026-12-20 21:30 UTC
 --- runner
-  "ip": "74.249.63.119",
-  "city": "Boydton",
-  "region": "Virginia",
+  "ip": "3.42.157.168",
+  "city": "Boardman",
+  "region": "Oregon",
   "country": "US",
-  "org": "AS8075 Microsoft Corporation",
+  "org": "AS16509 Amazon.com, Inc.",
 --- DNS
 195.66.163.23   STREAM www.meteo.co.me
 195.66.163.23   DGRAM  
@@ -13,27 +13,30 @@ vrijeme: 2026-12-20 21:26 UTC
 195.66.163.23   DGRAM  
 195.66.163.23   RAW    
 --- TCP (10 s)
-port 443: otvoren
-port 80: otvoren
+port 443: nema veze
+port 80: nema veze
 --- HTTP
--4 https://www.meteo.co.me/ -> kod=000 veza=0.119130s tls=0.000000s ukupno=0.241282s bajta=0
--6 https://www.meteo.co.me/ -> kod=000 veza=0.000000s tls=0.000000s ukupno=0.255826s bajta=0
--4 http://www.meteo.co.me/ -> kod=301 veza=0.119816s tls=0.000000s ukupno=0.240685s bajta=353
--6 http://www.meteo.co.me/ -> kod=000 veza=0.000000s tls=0.000000s ukupno=0.256900s bajta=0
--4 https://meteo.co.me/ -> kod=000 veza=0.122072s tls=0.000000s ukupno=0.246970s bajta=0
--6 https://meteo.co.me/ -> kod=000 veza=0.000000s tls=0.000000s ukupno=0.255891s bajta=0
--4 https://www.meteo.co.me/Meteorologija/aws_m.php -> kod=000 veza=0.126056s tls=0.000000s ukupno=0.254097s bajta=0
--6 https://www.meteo.co.me/Meteorologija/aws_m.php -> kod=000 veza=0.000000s tls=0.000000s ukupno=0.003225s bajta=0
--4 https://www.meteo.co.me/Meteorologija/aws-graph.php?s=02BAR010&name=Bar&d=12d -> kod=000 veza=0.128302s tls=0.000000s ukupno=0.258719s bajta=0
--6 https://www.meteo.co.me/Meteorologija/aws-graph.php?s=02BAR010&name=Bar&d=12d -> kod=000 veza=0.000000s tls=0.000000s ukupno=0.255904s bajta=0
+-4 https://www.meteo.co.me/ -> kod=000 veza=0.000000s tls=0.000000s ukupno=15.002656s bajta=0
+-6 https://www.meteo.co.me/ -> kod=000 veza=0.000000s tls=0.000000s ukupno=0.001152s bajta=0
+-4 http://www.meteo.co.me/ -> kod=000 veza=0.000000s tls=0.000000s ukupno=15.002563s bajta=0
+-6 http://www.meteo.co.me/ -> kod=000 veza=0.000000s tls=0.000000s ukupno=0.000066s bajta=0
+-4 https://meteo.co.me/ -> kod=000 veza=0.000000s tls=0.000000s ukupno=15.002599s bajta=0
+-6 https://meteo.co.me/ -> kod=000 veza=0.000000s tls=0.000000s ukupno=0.001144s bajta=0
+-4 https://www.meteo.co.me/Meteorologija/aws_m.php -> kod=000 veza=0.000000s tls=0.000000s ukupno=15.002612s bajta=0
+-6 https://www.meteo.co.me/Meteorologija/aws_m.php -> kod=000 veza=0.000000s tls=0.000000s ukupno=0.001152s bajta=0
+-4 https://www.meteo.co.me/Meteorologija/aws-graph.php?s=02BAR010&name=Bar&d=12d -> kod=000 veza=0.000000s tls=0.000000s ukupno=15.002604s bajta=0
+-6 https://www.meteo.co.me/Meteorologija/aws-graph.php?s=02BAR010&name=Bar&d=12d -> kod=000 veza=0.000000s tls=0.000000s ukupno=0.001145s bajta=0
 --- početak odgovora aws_m.php
-curl: (60) SSL certificate OpenSSL verify result: unable to get local issuer certificate (20)
-More details here: https://curl.se/docs/sslcerts.html
-
-curl failed to verify the legitimacy of the server and therefore could not
-establish a secure connection to it. To learn more about this situation and
-how to fix it, please visit the webpage mentioned above.
+curl: (28) Connection timed out after 15002 milliseconds
 
 --- poređenje: drugi sajtovi
-https://www.ogimet.com/ -> kod=200 ukupno=0.368893s
-https://api.open-meteo.com/v1/forecast?latitude=42.1&longitude=19.1&hourly=temperature_2m -> kod=200 ukupno=0.090327s
+https://www.ogimet.com/ -> kod=200 ukupno=0.662352s
+https://api.open-meteo.com/v1/forecast?latitude=42.1&longitude=19.1&hourly=temperature_2m -> kod=429 ukupno=0.028037s
+--- Chromium, kako je sada
+goto commit: greška za 45.0 s: Page.goto: Timeout 45000ms exceeded.
+goto domcontentloaded: greška za 45.0 s: Page.goto: Timeout 45000ms exceeded.
+--- dopuna lanca (skripte/zhms_sertifikat.sh)
+sertifikat: server nije vratio sertifikat
+--- Chromium poslije dopune
+goto commit: greška za 45.0 s: Page.goto: Timeout 45000ms exceeded.
+goto domcontentloaded: greška za 45.0 s: Page.goto: Timeout 45000ms exceeded.
