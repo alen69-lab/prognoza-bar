@@ -1,6 +1,6 @@
 # Prognoza za Bar
 
-Dugoročni projekat, najmanje godinu dana. Svaki proračun svakog modela se arhivira, 15–16 dana unaprijed, za Bar i šest susjednih stanica ZHMS (Virpazar, Ulcinj, Budva, Cetinje, Podgorica, Herceg Novi), uz satna mjerenja tih stanica. Iz te arhive se vidi:
+Dugoročni projekat, najmanje godinu dana. Svaki proračun svakog modela se arhivira, 15–16 dana unaprijed, za Bar i šest susjednih stanica ZHMS (Virpazar, Ulcinj, Budva, Cetinje, Podgorica, Herceg Novi). Uz to idu satna mjerenja tih stanica i SYNOP izvještaji stanice Bar (13461), koji sežu do 2024. Iz te arhive se vidi:
 
 - koliko je koji model tačan za svaki dan unaprijed;
 - kako se prognoza za isti dan mijenjala dok se taj dan približavao;
@@ -17,12 +17,13 @@ Sve radi na GitHubu, bez ikakvog računara:
 |---|---|---|
 | Arhiva proračuna svih modela, ansambla, ZHMS WRF i službene prognoze | 4 puta dnevno: 02:40, 08:40, 14:40, 20:40 | `.github/workflows/prognoza.yml` |
 | Dopuna starih proračuna iz arhive Open-Meteo | uz svaki proračun, dok ne stigne do početka arhive | isto |
+| SYNOP izvještaji crnogorskih stanica (OGIMET), zadnja 3 dana i dopuna unazad do 1.1.2024 | uz svaki proračun | isto |
 | Mjerenja ZHMS (sve veličine, udari vjetra) | svaki sat u :37 | `.github/workflows/uzivo.yml` |
 | Nedjeljni izvještaj u PDF-u | ponedjeljkom u 06:47 | `.github/workflows/izvjestaj.yml` → `docs/izvjestaji/` |
 | Jednokratna dopuna dužim nizom | kad je pokreneš | `.github/workflows/dopuna.yml` |
 | Stranica s prognozom i napretkom projekta | stalno | `https://<korisnik>.github.io/prognoza-bar/` |
 
-Mjerenja u arhivi počinju 31.10.2026. (Bar) i 3.11.2026. (susjedne stanice). Praćenje je stalo 18.12.2026. ZHMS čuva satna mjerenja samo 12 dana unazad, pa sistem treba pokrenuti do 29.12.2026. Tada se mjerenja od 18.12. dopune sama. Proračune svih modela od 15.10.2026. sistem uzima iz arhive Open-Meteo, a ansambl po članovima postoji samo od pokretanja.
+Mjerenja u arhivi počinju 31.10.2026. (Bar) i 3.11.2026. (susjedne stanice). Praćenje je stalo 18.12.2026. ZHMS čuva satna mjerenja samo 12 dana unazad, pa sistem treba pokrenuti do 29.12.2026. Tada se mjerenja od 18.12. dopune sama. SYNOP izvještaji stanice Bar postoje od 2024. i dopunjuju se sami. Uz njih sistem iz arhive Open-Meteo dopunjuje proračune ECMWF IFS od marta 2024, a ostalih modela od aprila 2026. Ansambl po članovima postoji samo od pokretanja.
 
 ## Šta se čuva
 
@@ -41,6 +42,8 @@ arhiva/mjerenja/<stanica>/<YYYY-MM>.json
     sve satne serije koje ZHMS daje, vremena u UTC kako ih ZHMS daje; kontrola kvaliteta označava
     sumnjive vrijednosti (qc) i ništa ne briše
 arhiva/zivo/<godina>/<dan>.json     posljednja očitavanja svakog sata (udar i smjer vjetra)
+arhiva/synop/<godina>/<dan>.txt     SYNOP izvještaji stanica bloka 134 (Bar 13461, Podgorica 13463 i ostale), poruke
+                                    u izvornom obliku kako ih daje OGIMET, jedan red po izvještaju
 arhiva/zhms_wrf/, zhms_tekst/, sezonsko/
     ZHMS WRF (GFS i ECMWF), službena prognoza i upozorenja, EC46 i SEAS5
 docs/data/                          podaci za stranicu i metode 1-7 dana
@@ -81,7 +84,7 @@ U kartici *Actions*, redom:
 
 1. **Prognoza za Bar › Run workflow.** Prvi proračun i prvih 100 starih proračuna modela. Traje 5–10 minuta.
 2. **Mjerenja ZHMS svaki sat › Run workflow.** Traje 1–2 minuta.
-3. **Dopuna arhive › Run workflow**, ostavi `365` i `600`. Ovo provjerava da li ZHMS daje više od 12 dana satnih mjerenja i preuzima 600 starih proračuna odjednom. Može se pokrenuti više puta; urađeno se ne ponavlja.
+3. **Dopuna arhive › Run workflow**, ostavi `365` i `600`. Ovo provjerava da li ZHMS daje više od 12 dana satnih mjerenja, preuzima SYNOP izvještaje do 1.1.2024 i 600 starih proračuna odjednom. Može se pokrenuti više puta; urađeno se ne ponavlja. Svih oko 6.700 starih proračuna (ECMWF od 2024, ostali od aprila 2026) skupi se za desetak dana i sam, uz redovne proračune.
 4. **Nedjeljni izvještaj › Run workflow**, ako ne želiš da čekaš ponedjeljak.
 
 Ako korak *Preuzimanje za stranicu* javi da meteo.co.me nije dostupan, ZHMS sajt ne prima zahtjeve sa GitHub servera. Arhiva proračuna modela ipak radi, jer ne zavisi od ZHMS-a.
@@ -146,6 +149,12 @@ Susjedne stanice služe za obuku: metode se uče na svih 7 stanica zajedno, a pr
 - **ZHMS WRF** u dvije varijante, pokretan sa GFS i sa ECMWF: dnevna kiša i temperatura za 5 dana, kiša po 3 sata za prva 3 dana. Čita se iz tabela ZHMS-a.
 - **Ansambli (6, ukupno 212 članova):** ECMWF ENS, ECMWF AIFS ENS, ICON-EPS, GEFS, MOGREPS-G (UKMO), GEPS (GEM). Svi članovi se koriste kao jedan veliki ansambl, ravnopravno, osim kad se uključe težine izvora (odjeljak 5).
 - **Duži rok:** EC46 (sedmične anomalije temperature i kiše) i SEAS5 (mjesečne anomalije).
+- **SYNOP izvještaji** (`synop.py`): ZHMS svaki sat šalje Svjetskoj meteorološkoj organizaciji izvještaj u kodu FM 12 SYNOP. Sistem ih preuzima preko OGIMET-a za sve stanice bloka 134. U analizi se koriste Bar 13461 (42°06′ N, 19°06′ E, 4 m) i Podgorica-Grad 13463, a ostale se samo čuvaju. Za razliku od `meteo.co.me`, OGIMET odgovara sa svih GitHub servera, a arhiva mu seže godinama unazad. Poruke se čuvaju u izvornom obliku, pa se dekodiranje uvijek može ponoviti.
+  - Dekodiraju se grupe iRixhVV, Nddff, 1sTTT, 2sTdTdTd, 3PPPP, 4PPPP, 6RRRtR i 7wwW1W2 iz odjeljka 1, i 1snTxTxTx, 2snTnTnTn, 6RRRtR, 7R24R24R24R24, 910ff i 911ff iz odjeljka 3. Vlažnost se računa iz temperature i rosne tačke (Magnusova formula).
+  - Kiša RRR: 001–988 je količina u mm, 990 su tragovi (0), a 991–999 je 0,1–0,9 mm. Period tR: 1 = 6 h, 2 = 12 h, 4 = 24 h, 5 = 1 h, 7 = 3 h. Ako je iR = 3, kiše nije bilo.
+  - Bar javlja kišu za 12 h u 06 i 18 UTC i za 24 h u 06 UTC, Tx u 18 UTC i Tn u 06 UTC. Zato se dnevne vrijednosti računaju za klimatološki dan 06–06 UTC (odjeljak 2).
+  - Kiša za dan se dobija slaganjem prijavljenih perioda tako da tačno pokriju 06–06 UTC, prvo najduži. Ako se period ne može pokriti, dan ostaje bez vrijednosti.
+  - **Kontrola**: udar iznad 45 m/s se odbacuje kao greška u kodiranju, dnevna kiša iznad 400 mm takođe.
 - **Klimatske normale 1991–2020** dolaze iz arhive Open-Meteo, iz reanalize za istu tačku. Za svaki dan uzima se prosjek dana u prozoru ±7 dana oko istog datuma, svih 30 godina. Na stranici normala daje i učestalost kišnih dana (≥1 mm).
 
 **Prognoze iz prošlosti:**
@@ -170,6 +179,12 @@ Susjedne stanice služe za obuku: metode se uče na svih 7 stanica zajedno, a pr
 - **Bez kiše**: zbir $`< 0{,}2`$ mm u posmatranom prozoru. Za suv radni dan prozor je 07–17 h, za 24 h od 07 h do 07 h, za 48 h dva dana od 07 h.
 - **Pada** u bloku od 3 sata: $`\ge 0{,}5`$ mm.
 - **Sredina modela**: aritmetička sredina modela dostupnih za taj dan i taj dan unaprijed. Računa se samo kad ih ima bar 3.
+- **Klimatološki dan (SYNOP)**: od 06 UTC dana D do 06 UTC dana D+1, što je 07–07 h po zimskom vremenu. Za taj dan:
+  - kiša je zbir u tom periodu;
+  - najviša temperatura se traži od 06 do 18 UTC;
+  - najniža temperatura od 18 UTC prethodnog dana do 06 UTC.
+  
+  Prognoza se računa za tačno iste periode iz satnih i 3-satnih vrijednosti proračuna, koje su u arhivi u UTC.
 - **Ansambl 212**: svi članovi svih ansambala zajedno. Šansa je udio članova iznad praga, a količina je medijan i 10. i 90. percentil članova.
 
 ### 3. Mjere tačnosti
@@ -391,6 +406,13 @@ Za obuku se koriste prognoze izdate 1 dan ranije, a za primjenu posljednji prora
 
 ### 8. Analiza dugoročne arhive, 0–15 dana (`analiza.py`)
 
+**Dva izvora mjerenja.** Sve ispod se računa dva puta:
+
+- prema satnim mjerenjima ZHMS, za lokalni dan 00–24 h;
+- prema SYNOP izvještajima stanice Bar, za klimatološki dan 06–06 UTC.
+
+SYNOP niz je mnogo duži (od 2024). Zato prvi daje kalibraciju i model za Bar, a ZHMS satna mjerenja ostaju za satne i 3-satne provjere. Ansambl prema SYNOP-u se provjerava za prvih 6 dana, dokle seže kiša po 3 sata u arhivi.
+
 **Verifikacija.** Za svaki model, sredinu modela i ansambl 212, i za svaki dan unaprijed od 0 do 15, računaju se MAE i pomak za:
 
 - kišu;
@@ -455,6 +477,7 @@ Za kišu se računaju i tačno, POD i FAR, a za ansambl još Brierov skor i CRPS
 - Scheuerer, M., Hamill, T. M. (2015). Statistical postprocessing of ensemble precipitation forecasts by fitting censored, shifted gamma distributions. *Mon. Wea. Rev.* 143, 4578–4596.
 - Sloughter, J. M., Raftery, A. E., Gneiting, T., Fraley, C. (2007). Probabilistic quantitative precipitation forecasting using Bayesian model averaging. *Mon. Wea. Rev.* 135, 3209–3220.
 - Wilks, D. S. (2009). Extending logistic regression to provide full-probability-distribution MOS forecasts. *Meteorol. Appl.* 16, 361–368.
+- WMO (2019). *Manual on Codes, Volume I.1: International Codes, Part A*, WMO-No. 306 (FM 12 SYNOP). Svjetska meteorološka organizacija, Ženeva.
 
 ### 10. Ograničenja i otvorena pitanja
 
@@ -462,6 +485,7 @@ Za kišu se računaju i tačno, POD i FAR, a za ansambl još Brierov skor i CRPS
 - **Ciljna tačka je jedna stanica.** Greška u ocjeni modela zato je velika dok je dana malo, i poredak modela se može mijenjati iz sedmice u sedmicu. Poredak treba čitati zajedno sa brojem provjerenih dana, koji izvještaj uvijek navodi.
 - **Do pune godine sezonske razlike nisu u obuci.** Zimske greške modela ne važe nužno ljeti.
 - **Ansambl po članovima postoji samo od pokretanja arhive**, jer ga Open-Meteo ne čuva unazad. Proračuni od 06 i 18 UTC se takođe ne dopunjuju.
+- **SYNOP i satna mjerenja ZHMS se ne poklapaju potpuno.** Dan je pomjeren (06–06 UTC prema 00–24 h lokalno), a kiša se javlja po 12 h. Noću ponekad nema izvještaja (NIL), pa tada vlažnost i vjetar za dan ostaju prazni. Zato se rezultati vode odvojeno, a ne miješaju.
 - **Normale su iz reanalize**, ne iz mjerenja stanice Bar, pa mogu odstupati od klime same stanice.
 
 ## Struktura
@@ -474,6 +498,7 @@ Za kišu se računaju i tačno, POD i FAR, a za ansambl još Brierov skor i CRPS
 skripte/refresh.js, preuzmi.py   preuzimanje u pregledniku na meteo.co.me (Playwright, Chromium)
 skripte/uzivo.js, uzivo.py       satna mjerenja, kontrola kvaliteta, stanje sada
 skripte/arhiviraj.py             arhiva svakog proračuna, ansambla, ZHMS WRF i teksta; dopuna iz Open-Meteo
+skripte/synop.py                 SYNOP preko OGIMET-a: preuzimanje, dopuna do 2024, dekodiranje, dan 06-06 UTC
 skripte/analiza.py               verifikacija 0-15 dana, promjena prognoze, kalibracija, model za Bar
 skripte/izvjestaj.py             nedjeljni PDF
 skripte/spremi.py, statistika.py, learn.py, vjerovatnoca.py, skoro.py   stranica i metode 1-7 dana
@@ -488,8 +513,9 @@ docs/index.html                  stranica
 - Arhiva raste oko 250 MB godišnje. GitHub to dozvoljava; poslije 2–3 godine starije godine treba prebaciti u *Releases*.
 - Open-Meteo je besplatan za nekomercijalnu upotrebu do 10.000 poziva dnevno. Ovaj sistem troši oko 1.500, a dok traje dopuna starih proračuna oko 2.500.
 - Ako neko pokretanje ne uspije, propušteni proračuni modela od 00 i 12 UTC se kasnije dopune iz arhive Open-Meteo, a mjerenja iz 12-dnevnog niza ZHMS-a. Trajno se gube samo proračuni od 06 i 18 UTC i ansambl tog termina.
-- Izvori: mjerenja, upozorenja i WRF tabele ZHMS (meteo.co.me); modeli i ansambli preko Open-Meteo (CC BY 4.0).
+- Izvori: mjerenja, upozorenja i WRF tabele ZHMS (meteo.co.me); SYNOP izvještaji ZHMS-a preko OGIMET-a (ogimet.com); modeli i ansambli preko Open-Meteo (CC BY 4.0).
+- Dio GitHub servera (Amazon) ne dobija vezu sa meteo.co.me. Tada satni posao ZHMS-a padne, a propuštene sate nadoknadi prvo sljedeće uspješno pokretanje, jer ZHMS drži 12 dana. OGIMET i Open-Meteo rade sa svih servera.
 
 ## Licenca
 
-Kod (skripte, stranica, workflowi) je pod MIT licencom, vidi `LICENSE`: svako, i ZHMS, smije da ga koristi, mijenja i dijeli, uz navođenje autora. Licenca ne obuhvata tuđe podatke u repozitorijumu. Mjerenja, upozorenja i WRF tabele ZHMS ostaju podaci ZHMS-a i uz njih se navodi ZHMS kao izvor. Prognoze modela preko Open-Meteo su pod CC BY 4.0 i traže navođenje izvora.
+Kod (skripte, stranica, workflowi) je pod MIT licencom, vidi `LICENSE`: svako, i ZHMS, smije da ga koristi, mijenja i dijeli, uz navođenje autora. Licenca ne obuhvata tuđe podatke u repozitorijumu. Mjerenja, SYNOP izvještaji, upozorenja i WRF tabele ZHMS ostaju podaci ZHMS-a i uz njih se navodi ZHMS kao izvor; SYNOP poruke su preuzete preko OGIMET-a. Prognoze modela preko Open-Meteo su pod CC BY 4.0 i traže navođenje izvora.

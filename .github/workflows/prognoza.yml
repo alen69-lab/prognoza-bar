@@ -55,6 +55,10 @@ jobs:
         if: always()
         run: python skripte/arhiviraj.py
 
+      - name: SYNOP izvještaji (OGIMET), zadnja 3 dana i dopuna unazad do 2024
+        if: always()
+        run: python skripte/synop.py
+
       - name: Statistika (jednom dnevno)
         if: steps.preuzmi.outcome == 'success'
         continue-on-error: true

@@ -83,8 +83,8 @@ def relative(V, m, key):
     return float(np.mean(r)) if r else None
 
 
-def lead_chart(var, key, ylabel, better_low=True, title=''):
-    V = A['ver'].get(var) or {}
+def lead_chart(var, key, ylabel, better_low=True, title='', VER=None):
+    V = (VER if VER is not None else A['ver']).get(var) or {}
     models = [m for m in V if m != 'sredina' and relative(V, m, key) is not None and sum(v['n'] for _, v in L_items(V[m])) >= 20]
     if not models:
         return None
@@ -114,9 +114,10 @@ def lead_chart(var, key, ylabel, better_low=True, title=''):
     return fig_png(fig)
 
 
-def ens_chart():
-    E = ((A.get('ver_ansambl') or {}).get('ansambl') or {}).get('P') or {}
-    S = ((A.get('ver_ansambl') or {}).get('ansambl_stari') or {}).get('P') or {}
+def ens_chart(src=None):
+    src = src or A
+    E = ((src.get('ver_ansambl') or {}).get('ansambl') or {}).get('P') or {}
+    S = ((src.get('ver_ansambl') or {}).get('ansambl_stari') or {}).get('P') or {}
     if not E and not S:
         return None
     fig, ax = plt.subplots(figsize=(7.2, 2.6))
@@ -124,7 +125,7 @@ def ens_chart():
         xs = [(L, v['brier']) for L, v in L_items(src) if v.get('brier') is not None and v['n'] >= 5]
         if xs:
             ax.plot(*zip(*xs), color=PAL[i], lw=2, marker='o', ms=3.5, label=lab)
-    cal = A.get('kalibracija', {}).get('P') or {}
+    cal = src.get('kalibracija', {}).get('P') or {}
     xs = [(int(L), v['brier_model_bar']) for L, v in cal.items() if v.get('brier_model_bar') is not None and v.get('cv_n', 0) >= 10]
     if xs:
         ax.plot(*zip(*sorted(xs)), color=PAL[2], lw=2, marker='s', ms=3.5, label='Model za Bar, statistički (provjera)')
@@ -210,6 +211,37 @@ def jump_chart():
     return fig_png(fig)
 
 
+def best_table(g):
+    rows = []
+    for var, lab, unit in (('TX', 'najvišu temperaturu', '°C'), ('TN', 'najnižu temperaturu', '°C'), ('P', 'količinu kiše', 'mm')):
+        for grp, r in (g.get(var) or {}).items():
+            if r.get('najbolji'):
+                rows.append([lab, grp, NAMES.get(r['najbolji'], r['najbolji']), f'{nf(r.get("mae_najbolji"), 2)} {unit}', f'{nf(r.get("mae_sredina"), 2)} {unit}'])
+    return table(['Za', 'Dana unaprijed', 'Najtačniji model', 'Njegova greška', 'Sredina modela'], rows) if rows else '<p>Još nema dovoljno parova prognoza i mjerenja.</p>'
+
+
+def cal_table(g):
+    rows = []
+    for var, lab in (('TX', 'Max temperatura'), ('TN', 'Min temperatura')):
+        for grp, r in (g.get(var) or {}).items():
+            if r.get('mae_model_bar') is None:
+                continue
+            ml = (r.get('ml') or {}).get('mae')
+            cands = {'najbolji model': r.get('mae_najbolji_cv'), 'pomak': r.get('mae_pomak_cv'), 'sredina': r.get('mae_sredina_cv'), 'model Bar': r.get('mae_model_bar'), 'ML': ml}
+            win = min((k for k, v in cands.items() if v is not None), key=lambda k: cands[k])
+            rows.append([lab, grp, str(r.get('cv_n')), nf(r.get('mae_najbolji_cv'), 2), nf(r.get('mae_pomak_cv'), 2), nf(r.get('mae_sredina_cv'), 2),
+                         f'<b>{nf(r.get("mae_model_bar"), 2)}</b>', nf(ml, 2), win])
+    for grp, r in (g.get('P') or {}).items():
+        if r.get('brier_model_bar') is None:
+            continue
+        ml = (r.get('ml') or {}).get('brier')
+        cands = {'udio modela': r.get('brier_udio_modela_cv'), 'ansambl': r.get('brier_ansambl_cv'), 'model Bar': r.get('brier_model_bar_ens_dani') if r.get('brier_ansambl_cv') is not None else r.get('brier_model_bar'), 'ML': ml}
+        win = min((k for k, v in cands.items() if v is not None), key=lambda k: cands[k])
+        rows.append(['Kiša ≥1 mm (Brier)', grp, str(r.get('cv_n')), nf(r.get('brier_udio_modela_cv'), 3), '–', nf(r.get('brier_ansambl_cv'), 3),
+                     f'<b>{nf(r.get("brier_model_bar"), 3)}</b>', nf(ml, 3), win])
+    return table(['Veličina', 'Dana unaprijed', 'Provjereno dana', 'Najbolji model', 'Najbolji + pomak', 'Sredina / ansambl', 'Model za Bar', 'Model za Bar, ML', 'Najbolje'], rows) if rows else ''
+
+
 def table(head, rows, cls=''):
     h = ''.join(f'<th>{c}</th>' for c in head)
     b = ''.join('<tr>' + ''.join(f'<td>{c}</td>' for c in r) + '</tr>' for r in rows)
@@ -263,39 +295,28 @@ def main():
     ch_p = lead_chart('P', 'tacno', 'tačno kiša/suvo (≥1 mm)', better_low=False, title='Kiša ili suvo u Baru (dan sa ≥1 mm)')
     ch_pm = lead_chart('P', 'mae', 'prosječna greška, mm/dan', title='Količina kiše u Baru')
     ch_e = ens_chart()
-    best_lines = []
-    for var, lab, unit in (('TX', 'najvišu temperaturu', '°C'), ('TN', 'najnižu temperaturu', '°C'), ('P', 'količinu kiše', 'mm')):
-        for grp, r in (g.get(var) or {}).items():
-            if r.get('najbolji'):
-                best_lines.append([lab, grp, NAMES.get(r['najbolji'], r['najbolji']), f'{nf(r.get("mae_najbolji"), 2)} {unit}', f'{nf(r.get("mae_sredina"), 2)} {unit}'])
-    t_best = table(['Za', 'Dana unaprijed', 'Najtačniji model', 'Njegova greška', 'Sredina modela'], best_lines) if best_lines else '<p>Još nema dovoljno parova prognoza i mjerenja.</p>'
+    t_best = best_table(g)
 
     # --- section: how forecasts changed
     ch_evp, ch_evt, ch_j = evo_chart('P'), evo_chart('TX'), jump_chart()
 
     # --- section: calibration and the Bar model
-    cal_rows = []
-    for var, lab, unit in (('TX', 'Max temperatura', '°C'), ('TN', 'Min temperatura', '°C')):
-        for grp, r in (g.get(var) or {}).items():
-            if r.get('mae_model_bar') is None:
-                continue
-            ml = (r.get('ml') or {}).get('mae')
-            cands = {'najbolji model': r.get('mae_najbolji_cv'), 'pomak': r.get('mae_pomak_cv'), 'sredina': r.get('mae_sredina_cv'), 'model Bar': r.get('mae_model_bar'), 'ML': ml}
-            win = min((k for k, v in cands.items() if v is not None), key=lambda k: cands[k])
-            cal_rows.append([lab, grp, str(r.get('cv_n')), nf(r.get('mae_najbolji_cv'), 2), nf(r.get('mae_pomak_cv'), 2), nf(r.get('mae_sredina_cv'), 2),
-                             f'<b>{nf(r.get("mae_model_bar"), 2)}</b>', nf(ml, 2), win])
-    for grp, r in (g.get('P') or {}).items():
-        if r.get('brier_model_bar') is None:
-            continue
-        ml = (r.get('ml') or {}).get('brier')
-        cands = {'udio modela': r.get('brier_udio_modela_cv'), 'ansambl': r.get('brier_ansambl_cv'), 'model Bar': r.get('brier_model_bar_ens_dani') if r.get('brier_ansambl_cv') is not None else r.get('brier_model_bar'), 'ML': ml}
-        win = min((k for k, v in cands.items() if v is not None), key=lambda k: cands[k])
-        cal_rows.append(['Kiša ≥1 mm (Brier)', grp, str(r.get('cv_n')), nf(r.get('brier_udio_modela_cv'), 3), '–', nf(r.get('brier_ansambl_cv'), 3),
-                         f'<b>{nf(r.get("brier_model_bar"), 3)}</b>', nf(ml, 3), win])
-    t_cal = table(['Veličina', 'Dana unaprijed', 'Provjereno dana', 'Najbolji model', 'Najbolji + pomak', 'Sredina / ansambl', 'Model za Bar', 'Model za Bar, ML', 'Najbolje'], cal_rows) if cal_rows else ''
+    t_cal = cal_table(g)
+    S = A.get('synop') or {}
+    gS = S.get('grupe') or {}
+    ch_s = {k: lead_chart(v, key, lab, better_low=bl, title=t, VER=S.get('ver') or {}) for k, v, key, lab, bl, t in (
+        ('tx', 'TX', 'mae', 'prosječna greška, °C', True, 'Najviša temperatura 06–18 UTC, SYNOP Bar'),
+        ('tn', 'TN', 'mae', 'prosječna greška, °C', True, 'Najniža temperatura 18–06 UTC, SYNOP Bar'),
+        ('p', 'P', 'tacno', 'tačno kiša/suvo (≥1 mm)', False, 'Kiša ili suvo, dan 06–06 UTC, SYNOP Bar'),
+        ('pm', 'P', 'mae', 'prosječna greška, mm/dan', True, 'Količina kiše, dan 06–06 UTC, SYNOP Bar'))}
+    ch_es = ens_chart(S) if S else None
+    t_best_s, t_cal_s = best_table(gS), cal_table(gS)
     CAL = A.get('kalibracija') or {}
     cal_days = max((v.get('dana', 0) for var in CAL.values() for v in var.values()), default=0)
     ML = A.get('ml') or {}
+    MLS = S.get('ml') or {}
+    if (MLS.get('dana') or 0) > (ML.get('dana') or 0):
+        ML = MLS
     pv = (PV.get('ver') or {}).get('1-3') or {}
     ba = pv.get('bar_ansambl') or {}
     pv_line = ''
@@ -304,8 +325,8 @@ def main():
                    f'ansambl sa dosadašnjom kalibracijom {nf(ba["trenutno"]["b1"], 3)}.')
 
     # --- phases
-    obs_days = M.get('bar_dana') or 0
-    fc_days = A.get('dana_s_prognozom') or 0
+    obs_days = max(M.get('bar_dana') or 0, S.get('dana') or 0)
+    fc_days = max(A.get('dana_s_prognozom') or 0, S.get('dana_s_prognozom') or 0)
     prog = lambda have, need: f'{have} dana, uslov ispunjen' if have >= need else f'{have} od {need} dana'
     phases = [('Faza 1 · prikupljanje i verifikacija', 'traje od početka', min(1, day_no / PLAN_DAYS), f'dan {day_no} od {PLAN_DAYS}'),
               ('Faza 2 · kalibracija po danu unaprijed', 'uslov: 30 dana s prognozom i mjerenjem', min(1, fc_days / 30), prog(fc_days, 30)),
@@ -364,6 +385,15 @@ img{{width:100%;break-inside:avoid;page-break-inside:avoid;margin:4px 0;display:
 {img(ch_e, 'Brierov skor ansambla po danu unaprijed')}
 {t_best}
 
+<h2>3b. Tačnost prema SYNOP izvještajima stanice Bar (13461)</h2>
+<p>Isti proračuni, upoređeni sa SYNOP izvještajima koje ZHMS šalje Svjetskoj meteorološkoj organizaciji (preuzeti preko OGIMET-a). Dan je klimatološki, od 06 do 06 UTC, jer Bar tako javlja kišu (12 h u 06 i 18 UTC, 24 h u 06 UTC). Prognoza se sabira za isti period. Arhiva SYNOP: {esc(S.get('od') or '–')} do {esc(S.get('do') or '–')}, {S.get('dana', 0)} dana, od toga {S.get('dana_s_prognozom', 0)} sa arhiviranom prognozom.</p>
+{img(ch_s['tx'], 'Greška najviše temperature, SYNOP')}
+{img(ch_s['tn'], 'Greška najniže temperature, SYNOP')}
+{img(ch_s['p'], 'Tačnost kiša/suvo, SYNOP')}
+{img(ch_s['pm'], 'Greška količine kiše, SYNOP')}
+{img(ch_es, 'Brierov skor ansambla, SYNOP')}
+{t_best_s}
+
 <h2>4. Kako se prognoza mijenjala</h2>
 <p>Za svaki dan prošle sedmice: šta su modeli i ansambl prognozirali 15, 14, … 0 dana ranije, i šta je izmjereno. Lijevo je najranija prognoza, desno ona sa istog dana.</p>
 <h3>Kiša</h3>
@@ -376,7 +406,10 @@ img{{width:100%;break-inside:avoid;page-break-inside:avoid;margin:4px 0;display:
 
 <h2>5. Kalibracija i model za Bar</h2>
 <p>Model za Bar, statistički: za temperaturu je to višemodelska regresija na svim modelima, sredini ansambla i dijelu godine. Za kišu je logistička regresija na udjelu modela, sredini količine i šansi ansambla. Za svaki dan unaprijed obučava se posebno, i to samo na danima prije provjeravane sedmice. „Najbolji + pomak“ znači da se modelu koji je bio najbolji na danima obuke oduzme prosječna greška iz zadnjih 30 dana. Kalibracija za neki dan unaprijed važi tek od 30 dana podataka. Sada ih ima najviše {cal_days}.</p>
+<h3>Prema satnim mjerenjima ZHMS (lokalni dan)</h3>
 {t_cal or '<p class="muted">Tabela se puni kad za neki dan unaprijed bude više od 30 dana sa prognozom i mjerenjem.</p>'}
+<h3>Prema SYNOP stanici Bar (dan 06–06 UTC)</h3>
+{t_cal_s or '<p class="muted">Tabela se puni kad za neki dan unaprijed bude više od 30 dana sa prognozom i SYNOP mjerenjem.</p>'}
 <div class="box"><b>Model za Bar, mašinsko učenje.</b> {esc(ML.get('zasto') or 'Aktivno: gradient boosting na svim modelima, svim veličinama, šansi ansambla, danu unaprijed i dijelu godine; provjera po mjesecima, obuka samo na ranijim mjesecima.')}</div>
 <p>{esc(pv_line)}</p>
 
@@ -385,7 +418,7 @@ img{{width:100%;break-inside:avoid;page-break-inside:avoid;margin:4px 0;display:
 
 <h2>Pojmovi</h2>
 <p><b>Dan unaprijed</b>: razlika između ciljanog dana i datuma proračuna od 00 UTC (0 = prognoza za isti dan). <b>Prosječna greška</b>: srednja apsolutna razlika prognoze i mjerenja. <b>Tačno kiša/suvo</b>: udio dana u kojima je prognoza tačno rekla da li će pasti ≥1 mm. <b>Brierov skor</b>: srednja kvadratna greška šanse. <b>Provjera</b>: metoda se ocjenjuje samo na danima koje u obuci nije vidjela.</p>
-<p class="muted">Izvori: mjerenja ZHMS (meteo.co.me); modeli i ansambli preko Open-Meteo (CC BY 4.0): ECMWF, DWD, Arpae, DMI, Météo-France, Met Office, NOAA, ECCC.</p>
+<p class="muted">Izvori: mjerenja ZHMS (meteo.co.me) i SYNOP izvještaji ZHMS-a preko OGIMET-a (ogimet.com); modeli i ansambli preko Open-Meteo (CC BY 4.0): ECMWF, DWD, Arpae, DMI, Météo-France, Met Office, NOAA, ECCC.</p>
 </body></html>"""
     hp = os.path.join(OUT, 'izvjestaj.html')
     open(hp, 'w', encoding='utf-8').write(html)

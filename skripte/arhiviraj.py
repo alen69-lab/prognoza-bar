@@ -13,7 +13,8 @@ Svaki proračun (run) svakog modela čuva se jednom, pod svojim vremenom prorač
       ZHMS WRF (GFS i ECMWF), službena prognoza i upozorenja, EC46 i SEAS5 (iz izlaz/sirovo.json)
 
 Dopuna: proračuni od 00 i 12 UTC za dane prije početka arhive dopunjuju se iz Open-Meteo Single Runs API
-(ECMWF IFS od 14.3.2024, ostali modeli od 2.4.2026), najnoviji prvi, najviše PROGNOZA_NAKNADNO po pokretanju (100).
+(ECMWF IFS od 14.3.2024, ostali modeli od 2.4.2026), najnoviji prvi, najviše PROGNOZA_NAKNADNO po pokretanju (150).
+Početak dopune je 16 dana prije najstarijeg mjerenja u arhivi (ZHMS ili SYNOP).
 Isti run se nikad ne preuzima dvaput. Na kraju se piše docs/data/projekat.json za stranicu.
 """
 import datetime, glob, gzip, importlib.util, json, math, os, sys, time, urllib.error, urllib.parse, urllib.request
@@ -25,7 +26,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ARH = os.environ.get('PROGNOZA_ARHIVA', os.path.join(ROOT, 'arhiva'))
 DATA = os.environ.get('PROGNOZA_DATA', 'docs/data')
 OUT = os.environ.get('PROGNOZA_OUT', 'izlaz')
-BUDGET = int(os.environ.get('PROGNOZA_NAKNADNO') or 100)
+BUDGET = int(os.environ.get('PROGNOZA_NAKNADNO') or 150)
 NOW = datetime.datetime.now(UTC)
 
 LOC = [('bar', 'Bar', 42.1056, 19.0896), ('02VIRP20', 'Virpazar', 42.23941, 19.08301), ('02ULCN10', 'Ulcinj', 41.9166, 19.25293),
@@ -234,7 +235,12 @@ def meta_run(ds):
     try:
         j = GET(f'https://api.open-meteo.com/data/{ds}/static/meta.json')
         t = j.get('last_run_initialisation_time')
-        return rkey(datetime.datetime.fromtimestamp(t, UTC)) if t else None
+        if not t:
+            return None
+        dt = datetime.datetime.fromtimestamp(t, UTC)
+        if NOW - dt > datetime.timedelta(hours=36):  # stale meta.json (seen for GEM): treat the run as unknown
+            return None
+        return rkey(dt)
     except RateLimited:
         raise
     except Exception:
@@ -298,6 +304,7 @@ def capture_live(state):
 
 def archive_start():
     days = [os.path.basename(f)[:10] for f in glob.glob(os.path.join(DATA, 'pairs', '*.json'))]
+    days += [os.path.basename(f)[:10] for f in glob.glob(os.path.join(ARH, 'synop', '*', '*.txt')) if os.path.getsize(f) > 0]
     for f in glob.glob(os.path.join(ARH, 'mjerenja', '*', '*.json')):
         m = jload(f)
         if m and m.get('prvi'):
@@ -402,11 +409,13 @@ def summary(state, log):
         o['qc'] += sum(len(v) for v in (j.get('qc') or {}).values())
         o['od'] = min(o['od'] or j.get('prvi') or '9', j.get('prvi') or '9')
         o['do'] = max(o['do'] or '', j.get('posljednji') or '')
+    sdays = sorted(os.path.basename(f)[:10] for f in glob.glob(os.path.join(ARH, 'synop', '*', '*.txt')) if os.path.getsize(f) > 0)
+    syn = {'dana': len(sdays), 'od': sdays[0] if sdays else None, 'do': sdays[-1] if sdays else None}
     size = sum(os.path.getsize(f) for f in glob.glob(os.path.join(ARH, '**', '*'), recursive=True) if os.path.isfile(f))
     rep = jload(os.path.join(os.path.dirname(DATA), 'izvjestaji', 'index.json')) or []
     jdump({'updated': NOW.isoformat(timespec='minutes'), 'start': state.get('start'), 'runovi': runs, 'ansambl': ens, 'mjerenja': obs,
            'naknadno': state.get('naknadno'), 'nedostaje': {m: len(v) for m, v in (state.get('nedostaje') or {}).items()},
-           'mb': round(size / 1e6, 1), 'izvjestaji': rep[:12], 'zadnje': log}, os.path.join(DATA, 'projekat.json'))
+           'synop': syn, 'mb': round(size / 1e6, 1), 'izvjestaji': rep[:12], 'zadnje': log}, os.path.join(DATA, 'projekat.json'))
 
 
 def main():

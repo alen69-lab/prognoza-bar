@@ -313,7 +313,7 @@ footer a{color:var(--rain)}
     <p class="sub" id="projSub">Dugoročna arhiva svih modela 15 dana unaprijed i mjerenja ZHMS, za kalibraciju i model za Bar.</p>
     <div class="kpi" id="projKpi"></div>
     <div id="projPhases"></div>
-    <p class="eyebrow lr-h">Najtačniji model po danima unaprijed · Bar</p>
+    <p class="eyebrow lr-h" id="projBestH">Najtačniji model po danima unaprijed · Bar</p>
     <div class="ver-wrap tbl-scroll"><table class="ver" id="projBest"></table></div>
     <p class="eyebrow lr-h">Nedjeljni izvještaji (PDF)</p>
     <div class="reps" id="projReps"></div>
@@ -821,14 +821,17 @@ function renderProb(){
 function renderProj(){
   const sec=$('sproj');if(!PROJ){sec.hidden=true;return;}sec.hidden=false;
   const R=PROJ.runovi||{},E=PROJ.ansambl||{},nR=Object.values(R).reduce((a,v)=>a+(v.n||0),0),nE=Object.values(E).reduce((a,v)=>a+v,0);
-  const M=(ANAL&&ANAL.mjerenja)||{},obs=M.bar_dana||0,fc=(ANAL&&ANAL.dana_s_prognozom)||0,ml=(ANAL&&ANAL.ml)||{};
+  const M=(ANAL&&ANAL.mjerenja)||{},SY=(ANAL&&ANAL.synop)||{},useS=(SY.dana_s_prognozom||0)>((ANAL&&ANAL.dana_s_prognozom)||0);
+  const obs=Math.max(M.bar_dana||0,SY.dana||(PROJ.synop||{}).dana||0),fc=Math.max((ANAL&&ANAL.dana_s_prognozom)||0,SY.dana_s_prognozom||0);
+  let ml=(ANAL&&ANAL.ml)||{};if(SY.ml&&(SY.ml.dana||0)>(ml.dana||0))ml=SY.ml;
   const start=new Date(Date.UTC(2026,9,31)),day=Math.floor((nowW()-start.getTime())/864e5);
-  $('projKpi').innerHTML=[[obs||'–','dana mjerenja u Baru'],[nR,'runova modela u arhivi'],[nE,'runova ansambla po članovima'],[nf(PROJ.mb,0)+' MB','veličina arhive']].map(([a,b])=>`<div><b>${a}</b><span>${b}</span></div>`).join('');
+  $('projKpi').innerHTML=[[obs||'–','dana mjerenja u Baru (ZHMS i SYNOP)'],[nR,'runova modela u arhivi'],[nE,'runova ansambla po članovima'],[nf(PROJ.mb,0)+' MB','veličina arhive']].map(([a,b])=>`<div><b>${a}</b><span>${b}</span></div>`).join('');
   const ph=(t,have,need,lab)=>`<div class="phase"><div class="t"><b>${t}</b><span>${have>=need?`${have} dana, uslov ispunjen`:`${have} od ${need} ${lab}`}</span></div><div class="b"><i style="width:${Math.min(100,Math.round(100*have/need))}%"></i></div></div>`;
   $('projPhases').innerHTML=ph('Prikupljanje i verifikacija',day,365,'dana')+ph('Kalibracija po danu unaprijed',fc,30,'dana s prognozom i mjerenjem')+ph('Model za Bar, mašinsko učenje',ml.dana||0,ml.potrebno||120,'dana')+ph('Godina dana mjerenja',obs,365,'dana');
-  const G=(ANAL&&ANAL.grupe)||{},MNl={ecmwf_ifs:'ECMWF IFS',ecmwf_aifs025_single:'ECMWF AIFS',icon_eu:'ICON-EU',icon_global:'ICON global',italia_meteo_arpae_icon_2i:'ICON-2I',dmi_harmonie_arome_europe:'HARMONIE',meteofrance_arpege_europe:'ARPEGE',ukmo_global_deterministic_10km:'UKMO',gfs_global:'GFS',gem_global:'GEM'};
+  const G=(useS?SY.grupe:(ANAL&&ANAL.grupe))||{},MNl={ecmwf_ifs:'ECMWF IFS',ecmwf_aifs025_single:'ECMWF AIFS',icon_eu:'ICON-EU',icon_global:'ICON global',italia_meteo_arpae_icon_2i:'ICON-2I',dmi_harmonie_arome_europe:'HARMONIE',meteofrance_arpege_europe:'ARPEGE',ukmo_global_deterministic_10km:'UKMO',gfs_global:'GFS',gem_global:'GEM'};
   const grs=['0–2','3–6','7–10','11–15'];
   const cell=(v,k,u,d)=>{const r=(G[v]||{})[k];return r&&r.najbolji?`<td>${MNl[r.najbolji]||r.najbolji}<br><small>${nf(r.mae_najbolji,d)} ${u}</small></td>`:'<td>·</td>';};
+  $('projBestH').textContent='Najtačniji model po danima unaprijed · Bar'+(useS?' · prema SYNOP 13461, dan 06–06 UTC':' · prema satnim mjerenjima ZHMS');
   $('projBest').innerHTML=`<thead><tr><th>Veličina</th>${grs.map(g=>`<th>${g} dana</th>`).join('')}</tr></thead><tbody>`+
     [['TX','Max temperatura','°C',1],['TN','Min temperatura','°C',1],['P','Količina kiše','mm',1]].map(([v,n,u,d])=>`<tr><td class="lbl">${n}</td>${grs.map(g=>cell(v,g,u,d)).join('')}</tr>`).join('')+'</tbody>';
   const reps=PROJ.izvjestaji||[];

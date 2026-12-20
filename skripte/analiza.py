@@ -2,7 +2,10 @@
 """Analiza dugoročne arhive: tačnost 0-15 dana unaprijed, promjena prognoze iz dana u dan, kalibracija i model za Bar.
 
 Ulaz:  arhiva/runovi (svaki proračun svakog modela), arhiva/ansambl (svi članovi), arhiva/mjerenja i arhiva/zivo (ZHMS),
-       docs/data/pairs i rpairs (mjerenja od 31.10.2026), docs/data/runs (stari snimci ansambla).
+       docs/data/pairs i rpairs (mjerenja od 31.10.2026), docs/data/runs (stari snimci ansambla),
+       arhiva/synop (SYNOP Bar 13461 i Podgorica 13463, od 2024).
+Sve se radi dva puta: prema satnim mjerenjima ZHMS (lokalni dan 00-24 h) i prema SYNOP izvještajima
+(klimatološki dan 06-06 UTC, prognoza se sabira za isti period iz satnih i 3-satnih vrijednosti proračuna).
 Izlaz: izlaz/analiza.json (sve za nedjeljni izvještaj), docs/data/model/analiza.json (sažetak za stranicu).
 
 Dan unaprijed L: proračun od 00 UTC izdat L dana prije ciljanog dana (0 = isti dan). Dnevne vrijednosti su po
@@ -15,6 +18,9 @@ provjeravane sedmice). Uključuju se sami:
 import datetime, glob, gzip, json, math, os, sys
 from zoneinfo import ZoneInfo
 import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import synop  # noqa: E402
 
 TZ = ZoneInfo('Europe/Podgorica')
 UTC = datetime.timezone.utc
@@ -203,6 +209,109 @@ def load_ens():
 
 def run_lead(R, d):
     return (datetime.date.fromisoformat(d) - datetime.date.fromisoformat(R[:10])).days
+
+
+# ---------------------------------------------------------------- SYNOP (06-06 UTC days)
+SYNOP_LOC = {'13461': 'bar', '13463': '02PDGR10'}
+
+
+def load_synop_obs():
+    rep = synop.ucitaj()
+    OBS = {loc: {} for loc in LOCS}
+    for st, loc in SYNOP_LOC.items():
+        OBS[loc] = synop.dnevno(rep.get(st) or {})
+    return OBS, {st: len(v) for st, v in rep.items()}
+
+
+def _pt(s):
+    return datetime.datetime.fromisoformat(s.replace('Z', '+00:00'))
+
+
+def climat_days(times, P, T, RH, W, G, hours):
+    """Forecast values for 06-06 UTC days from samples: times, P/G covering `hours` before each time."""
+    out = {}
+    if not times:
+        return out
+    d0 = (times[0] - datetime.timedelta(hours=6)).date()
+    d1 = (times[-1] - datetime.timedelta(hours=6)).date()
+    d = d0
+    while d <= d1:
+        S = datetime.datetime(d.year, d.month, d.day, 6, tzinfo=UTC)
+        E = S + datetime.timedelta(days=1)
+        cov, ps, g, ok = 0, 0.0, [], True
+        tx, tn, rh, w = [], [], [], []
+        for i, t in enumerate(times):
+            if S < t <= E and t - datetime.timedelta(hours=hours[i]) >= S:
+                if P[i] is None:
+                    ok = False
+                else:
+                    ps += P[i]; cov += hours[i]
+                if G[i] is not None:
+                    g.append(G[i])
+                if RH[i] is not None:
+                    rh.append(RH[i])
+                if W[i] is not None:
+                    w.append(W[i])
+            if T[i] is not None and S <= t <= S + datetime.timedelta(hours=12):
+                tx.append(T[i])
+            if T[i] is not None and S - datetime.timedelta(hours=12) <= t <= S:
+                tn.append(T[i])
+        rec = {'P': round(ps, 1) if ok and cov == 24 else None, 'TX': max(tx) if len(tx) >= 5 else None,
+               'TN': min(tn) if len(tn) >= 5 else None, 'RH': round(sum(rh) / len(rh)) if len(rh) >= 8 else None,
+               'W': round(sum(w) / len(w)) if len(w) >= 8 else None, 'GX': max(g) if g and cov == 24 else None}
+        if any(v is not None for v in rec.values()):
+            out[d.isoformat()] = rec
+        d += datetime.timedelta(days=1)
+    return out
+
+
+def run_climat(rec, loc):
+    lk = (rec.get('lok') or {}).get(loc)
+    if not lk or not rec.get('sati'):
+        return {}
+    t0, n = _pt(rec['sati']['t0']), rec['sati']['n']
+    times, hrs = [t0 + datetime.timedelta(hours=i) for i in range(n)], [1] * n
+    col = lambda k, kk: (lk.get(k) or [None] * n)[:n] + (lk.get(kk) or [])
+    bl = rec.get('blok') or {}
+    if bl.get('t0') and bl.get('n'):
+        b0 = _pt(bl['t0'])
+        times += [b0 + datetime.timedelta(hours=3 * j) for j in range(bl['n'])]
+        hrs += [3] * bl['n']
+    L = len(times)
+    fix = lambda a: (a + [None] * L)[:L]
+    return climat_days(times, fix(col('P', 'P3')), fix(col('T', 'T3')), fix(col('RH', 'RH3')), fix(col('W', 'W3')), fix(col('G', 'G3')), hrs)
+
+
+def load_det_synop():
+    DET = {}
+    for f in sorted(glob.glob(os.path.join(ARH, 'runovi', '*', '*', '*.json.gz'))):
+        if os.path.basename(f)[11:13] not in ('00', '12'):
+            continue
+        rec = gzload(f)
+        if not rec:
+            continue
+        for loc in set(SYNOP_LOC.values()):
+            for d, v in run_climat(rec, loc).items():
+                DET.setdefault(rec['model'], {}).setdefault(loc, {}).setdefault(d, {})[rec['run']] = v
+    return DET
+
+
+def load_ens_synop():
+    """GR[run_date][day] = {'P': members} for 06-06 UTC days, from the 3-hour member rain (first 7 days)."""
+    GR = {}
+    for f in sorted(glob.glob(os.path.join(ARH, 'ansambl', '*', '*', '*.json.gz'))):
+        if os.path.basename(f)[11:13] != '00':
+            continue
+        rec = gzload(f)
+        if not rec or not (rec.get('blok') or {}).get('t0'):
+            continue
+        b0 = _pt(rec['blok']['t0'])
+        for row in rec.get('P3') or []:
+            times = [b0 + datetime.timedelta(hours=3 * j) for j in range(len(row))]
+            for d, v in climat_days(times, row, [None] * len(row), [None] * len(row), [None] * len(row), [None] * len(row), [3] * len(row)).items():
+                if v['P'] is not None:
+                    GR.setdefault(rec['run'][:10], {}).setdefault(d, {}).setdefault('P', []).append(v['P'])
+    return GR
 
 
 # ---------------------------------------------------------------- verification
@@ -608,20 +717,45 @@ def main():
     CAL, GRs = calibrate(DET, GR, OBS)
     ML = ml_model(DET, GRs, OBS)
     SUM = group_summary(VER, ENSV, CAL, ML)
+    # second pass against SYNOP Bar 13461 (06-06 UTC days)
+    OBS_S, syn_counts = load_synop_obs()
+    DET_S = load_det_synop()
+    GR_S = load_ens_synop()
+    VER_S = {}
+    for var in VARS:
+        p, _ = pairs_det(DET_S, OBS_S, var)
+        VER_S[var] = {m: {L: metrics(lst, var) for L, lst in sorted(byL.items())} for m, byL in p.items()}
+    ENSV_S, _ = ver_ens(GR_S, {}, OBS_S)
+    CAL_S, GRs_S = calibrate(DET_S, GR_S, OBS_S)
+    ML_S = ml_model(DET_S, GRs_S, OBS_S)
+    SUM_S = group_summary(VER_S, ENSV_S, CAL_S, ML_S)
+    syn_days = sorted(d for d, o in OBS_S['bar'].items() if o.get('P') is not None or o.get('TX') is not None)
+    syn_fc = sorted({d for m in DET_S for d in (DET_S[m].get('bar') or {}) if d in OBS_S['bar']})
+    for d, rec in EVO.items():  # SYNOP as the measured value where ZHMS has none (06-06 UTC day)
+        if not rec.get('obs') or rec['obs'].get('P') is None:
+            o = OBS_S['bar'].get(d)
+            if o:
+                rec['obs'] = {**o, 'izvor': 'SYNOP 06-06 UTC'}
     obs_days = sorted(d for d, o in OBS['bar'].items() if o.get('P') is not None)
     det_days = sorted({d for m in DET for d in (DET[m].get('bar') or {}) if d in OBS['bar']})
     full = {'updated': NOW.isoformat(timespec='minutes'), 'sedmica': week, 'mjerenja': {'bar_dana': len(obs_days), 'od': obs_days[0] if obs_days else None,
             'do': obs_days[-1] if obs_days else None, 'pokrivenost': cover, 'qc_oznaceno': nqc},
             'obs_sedmica': {loc: {d: OBS[loc].get(d) for d in week} for loc in LOCS},
             'runovi': dinfo, 'ansambl_runova': einfo, 'ver': VER, 'ver_stanice': VERST, 'ver_ansambl': ENSV, 'skakanje': JUMP,
-            'promjena': EVO, 'kalibracija': CAL, 'ml': ML, 'grupe': SUM, 'dana_s_prognozom': len(det_days)}
+            'promjena': EVO, 'kalibracija': CAL, 'ml': ML, 'grupe': SUM, 'dana_s_prognozom': len(det_days),
+            'synop': {'stanice': syn_counts, 'dana': len(syn_days), 'od': syn_days[0] if syn_days else None, 'do': syn_days[-1] if syn_days else None,
+                      'dana_s_prognozom': len(syn_fc), 'ver': VER_S, 'ver_ansambl': ENSV_S, 'kalibracija': CAL_S, 'ml': ML_S, 'grupe': SUM_S,
+                      'obs_sedmica': {d: OBS_S['bar'].get(d) for d in week}}}
     jdump(full, os.path.join(OUT, 'analiza.json'))
     page = {'updated': full['updated'], 'mjerenja': full['mjerenja'], 'dana_s_prognozom': len(det_days), 'grupe': SUM,
             'kalibracija_aktivna': {var: sum(1 for r in CAL[var].values() if r.get('aktivno')) for var in CAL},
-            'ml': {k: ML.get(k) for k in ('dana', 'potrebno', 'aktivno', 'zasto')}}
+            'ml': {k: ML.get(k) for k in ('dana', 'potrebno', 'aktivno', 'zasto')},
+            'synop': {'dana': len(syn_days), 'od': syn_days[0] if syn_days else None, 'dana_s_prognozom': len(syn_fc), 'grupe': SUM_S,
+                      'ml': {k: ML_S.get(k) for k in ('dana', 'potrebno', 'aktivno', 'zasto')}}}
     jdump(page, os.path.join(DATA, 'model', 'analiza.json'))
     print(f"analiza: {len(obs_days)} dana mjerenja u Baru, {len(det_days)} s arhiviranim prognozama, "
-          f"{sum(i['n'] for i in dinfo.values())} runova modela, {sum(einfo.values())} runova ansambla; ML: {ML.get('zasto') or 'aktivno'}")
+          f"{sum(i['n'] for i in dinfo.values())} runova modela, {sum(einfo.values())} runova ansambla; ML: {ML.get('zasto') or 'aktivno'}; "
+          f"SYNOP: {len(syn_days)} dana ({syn_days[0] if syn_days else '-'} do {syn_days[-1] if syn_days else '-'}), {len(syn_fc)} s prognozom, ML: {ML_S.get('zasto') or 'aktivno'}")
 
 
 main()
