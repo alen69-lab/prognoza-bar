@@ -57,15 +57,16 @@ jobs:
         timeout-minutes: 5
         run: python skripte/spremi.py
 
-      - name: Arhiva proračuna svih modela i dopuna starih
-        if: always()
-        timeout-minutes: 25
-        run: python skripte/arhiviraj.py
-
+      # SYNOP ide prije arhive proračuna, da sažetak i početak dopune proračuna uzmu u obzir i SYNOP.
       - name: SYNOP izvještaji (OGIMET), zadnja 3 dana i dopuna unazad do 2024
         if: always()
         timeout-minutes: 8
         run: python skripte/synop.py
+
+      - name: Arhiva proračuna svih modela i dopuna starih
+        if: always()
+        timeout-minutes: 25
+        run: python skripte/arhiviraj.py
 
       - name: Statistika (jednom dnevno)
         if: steps.preuzmi.outcome == 'success'
