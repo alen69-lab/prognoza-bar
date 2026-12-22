@@ -414,7 +414,7 @@ img{{width:100%;break-inside:avoid;page-break-inside:avoid;margin:4px 0;display:
 <p>{esc(pv_line)}</p>
 
 <h2>6. Šta slijedi</h2>
-<p>Prikupljanje ide dalje 4 puta dnevno za prognoze i svaki sat za mjerenja. Pojedine faze se uključuju same kad podaci dostignu uslove iz zaglavlja. Pravi sud o tome koji je model najbolji za Bar daje tek arhiva koja pokriva sva godišnja doba, jer se greške modela ljeti i zimi razlikuju.</p>
+<p>Prikupljanje ide dalje svaka 3 sata za prognoze i svaki sat za mjerenja. Pojedine faze se uključuju same kad podaci dostignu uslove iz zaglavlja. Pravi sud o tome koji je model najbolji za Bar daje tek arhiva koja pokriva sva godišnja doba, jer se greške modela ljeti i zimi razlikuju.</p>
 
 <h2>Pojmovi</h2>
 <p><b>Dan unaprijed</b>: razlika između ciljanog dana i datuma proračuna od 00 UTC (0 = prognoza za isti dan). <b>Prosječna greška</b>: srednja apsolutna razlika prognoze i mjerenja. <b>Tačno kiša/suvo</b>: udio dana u kojima je prognoza tačno rekla da li će pasti ≥1 mm. <b>Brierov skor</b>: srednja kvadratna greška šanse. <b>Provjera</b>: metoda se ocjenjuje samo na danima koje u obuci nije vidjela.</p>

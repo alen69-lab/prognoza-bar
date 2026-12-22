@@ -15,7 +15,7 @@ Sve radi na GitHubu, bez ikakvog računara:
 
 | Šta | Kada (zimsko vrijeme) | Gdje |
 |---|---|---|
-| Arhiva proračuna svih modela, ansambla, ZHMS WRF i službene prognoze | 4 puta dnevno: 02:40, 08:40, 14:40, 20:40 | `.github/workflows/prognoza.yml` |
+| Arhiva proračuna svih modela, ansambla, ZHMS WRF i službene prognoze | svaka 3 sata, od 02:40 (GitHub dio zakazanih pokretanja preskoči) | `.github/workflows/prognoza.yml` |
 | Dopuna starih proračuna iz arhive Open-Meteo | uz svaki proračun, dok ne stigne do početka arhive | isto |
 | SYNOP izvještaji crnogorskih stanica (OGIMET), zadnja 3 dana i dopuna unazad do 1.1.2024 | uz svaki proračun | isto |
 | Mjerenja ZHMS (sve veličine, udari vjetra) | svaki sat u :37 | `.github/workflows/uzivo.yml` |
@@ -491,7 +491,7 @@ Za kišu se računaju i tačno, POD i FAR, a za ansambl još Brierov skor i CRPS
 ## Struktura
 
 ```
-.github/workflows/prognoza.yml   4 puta dnevno: stranica, arhiva proračuna, dopuna, statistika
+.github/workflows/prognoza.yml   svaka 3 sata: stranica, arhiva proračuna, dopuna, statistika
 .github/workflows/uzivo.yml      svaki sat: mjerenja ZHMS
 .github/workflows/izvjestaj.yml  ponedjeljkom: analiza i PDF
 .github/workflows/dopuna.yml     ručno: duži niz mjerenja i više starih proračuna

@@ -1,11 +1,12 @@
 name: Prognoza za Bar
 
-# Četiri puta dnevno, poslije glavnih proračuna modela (00, 06, 12 i 18 UTC). Vremena su u UTC:
-# 01:40, 07:40, 13:40 i 19:40 UTC su 02:40, 08:40, 14:40 i 20:40 po zimskom vremenu (ljeti sat kasnije).
+# Svaka 3 sata (vremena u UTC; 01:40 UTC je 02:40 po zimskom vremenu, ljeti sat kasnije). GitHub pod opterećenjem
+# kasni ili preskače zakazana pokretanja (21. i 22.12.2026. pokrenuo je 3 od 8), pa više termina daje više prilika da
+# se uhvati svaki proračun ansambla od 00 i 12 UTC. Već arhivirani runovi se ne preuzimaju ponovo.
 # Arhiva proračuna svih modela ne zavisi od ZHMS-a: ako meteo.co.me ne odgovara, prognoze se ipak čuvaju.
 on:
   schedule:
-    - cron: '40 1,7,13,19 * * *'
+    - cron: '40 1,4,7,10,13,16,19,22 * * *'
   workflow_dispatch:
 
 permissions:
