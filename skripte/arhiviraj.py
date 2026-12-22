@@ -27,6 +27,10 @@ ARH = os.environ.get('PROGNOZA_ARHIVA', os.path.join(ROOT, 'arhiva'))
 DATA = os.environ.get('PROGNOZA_DATA', 'docs/data')
 OUT = os.environ.get('PROGNOZA_OUT', 'izlaz')
 BUDGET = int(os.environ.get('PROGNOZA_NAKNADNO') or 150)
+# Wall-clock limit for the backfill, so the job always reaches the commit step (GitHub stops a job at its timeout
+# and then nothing is written). Unfinished runs continue next time.
+ROK_S = int(os.environ.get('PROGNOZA_ROK_S') or 900)
+T_START = time.time()
 NOW = datetime.datetime.now(UTC)
 
 LOC = [('bar', 'Bar', 42.1056, 19.0896), ('02VIRP20', 'Virpazar', 42.23941, 19.08301), ('02ULCN10', 'Ulcinj', 41.9166, 19.25293),
@@ -328,7 +332,11 @@ def backfill(state, budget):
                 items.append((m, R))
         d -= datetime.timedelta(days=1)
     done, failed = [], 0
+    t0 = time.time()
     for m, R in items[:budget]:
+        if time.time() - t0 > ROK_S:
+            left = len(items) - len(done) - failed
+            return done, f'zaustavljeno poslije {ROK_S // 60} min (ograničenje vremena), preostalo još oko {left} runova'
         run = R[:10] + f'T{R[11:13]}:00'
         try:
             bar = GET(q('https://single-runs-api.open-meteo.com/v1/forecast', latitude=LOC[0][2], longitude=LOC[0][3], hourly=','.join(VB),
@@ -348,7 +356,7 @@ def backfill(state, budget):
             return done, 'Open-Meteo traži pauzu (429); nastavak u sljedećem pokretanju'
         except Exception as e:
             return done, f'prekinuto: {e}'
-    left = max(0, len(items) - min(budget, len(items)))
+    left = max(0, len(items) - len(done) - failed)
     return done, (f'preostalo još oko {left} runova' if left else 'dopuna završena do početka arhive') + (f'; {failed} ne postoji u arhivi Open-Meteo' if failed else '')
 
 
@@ -426,6 +434,7 @@ def main():
         return
     state.setdefault('start', NOW.date().isoformat())
     log = {'vrijeme': NOW.isoformat(timespec='minutes')}
+    t = time.time()
     try:
         saved, skipped = capture_live(state)
         log['uzivo'] = saved
@@ -434,12 +443,15 @@ def main():
         log['uzivo'] = f'Open-Meteo traži pauzu: {e}'
     except Exception as e:
         log['uzivo'] = f'greška: {e}'
+    log['trajanje_s'] = {'uzivo': round(time.time() - t)}
+    t = time.time()
     try:
         done, note = backfill(state, BUDGET)
         state['naknadno'] = {'zadnje': len(done), 'ukupno': (state.get('naknadno') or {}).get('ukupno', 0) + len(done), 'stanje': note}
         log['naknadno'] = f'{len(done)} runova; {note}'
     except Exception as e:
         log['naknadno'] = f'greška: {e}'
+    log['trajanje_s']['naknadno'] = round(time.time() - t)
     try:
         log['zhms'] = from_zhms(state)
     except Exception as e:

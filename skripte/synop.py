@@ -269,6 +269,8 @@ def main():
     except Exception as e:
         log.append(f'zadnja 3 dana: greška {e}')
     budget = int(os.environ.get('PROGNOZA_SYNOP_DANA') or 60)
+    rok = int(os.environ.get('PROGNOZA_SYNOP_ROK_S') or 300)  # time limit, so the job always reaches the commit step
+    t0 = time.time()
     sp = os.path.join(ARH, '_stanje_synop.json')
     try:
         st = json.load(open(sp, encoding='utf-8'))
@@ -289,6 +291,9 @@ def main():
         return len(rows)
 
     while budget > 0 and first > OLDEST:
+        if time.time() - t0 > rok:
+            log.append(f'zaustavljeno poslije {rok // 60} min (ograničenje vremena)')
+            break
         span = min(budget, 15, (first - OLDEST).days)
         start = first - datetime.timedelta(days=span)
         try:
@@ -311,7 +316,7 @@ def main():
     os.makedirs(ARH, exist_ok=True)
     json.dump(st, open(sp, 'w', encoding='utf-8'), indent=1)
     have = sorted(os.path.basename(f)[:10] for f in glob.glob(os.path.join(SDIR, '*', '*.txt')))
-    log.append(f'dopuna unazad: {done} dana; arhiva SYNOP {have[0] if have else "-"} do {have[-1] if have else "-"}, {len(have)} dana')
+    log.append(f'{round(time.time() - t0)} s; dopuna unazad: {done} dana; arhiva SYNOP {have[0] if have else "-"} do {have[-1] if have else "-"}, {len(have)} dana')
     print(' · '.join(log))
 
 

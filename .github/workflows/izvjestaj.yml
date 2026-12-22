@@ -50,5 +50,8 @@ jobs:
       - name: PDF
         run: python skripte/izvjestaj.py
 
+      - name: Spisak izvještaja za stranicu
+        run: python skripte/arhiviraj.py --sazetak
+
       - name: Upis u repozitorijum
         run: bash skripte/upis.sh "Izvještaj" docs/izvjestaji docs/data/model/analiza.json docs/data/projekat.json

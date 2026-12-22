@@ -514,6 +514,7 @@ docs/index.html                  stranica
 - Open-Meteo je besplatan za nekomercijalnu upotrebu do 10.000 poziva dnevno. Ovaj sistem troši oko 1.500, a dok traje dopuna starih proračuna oko 2.500.
 - Ako neko pokretanje ne uspije, propušteni proračuni modela od 00 i 12 UTC se kasnije dopune iz arhive Open-Meteo, a mjerenja iz 12-dnevnog niza ZHMS-a. Trajno se gube samo proračuni od 06 i 18 UTC i ansambl tog termina.
 - Izvori: mjerenja, upozorenja i WRF tabele ZHMS (meteo.co.me); SYNOP izvještaji ZHMS-a preko OGIMET-a (ogimet.com); modeli i ansambli preko Open-Meteo (CC BY 4.0).
+- Dugi koraci imaju vremensko ograničenje (dopuna starih proračuna 15 min u redovnom proračunu i 60 min u dopuni, SYNOP 5 i 20 min), da bi posao uvijek stigao do upisa. Ako GitHub prekine posao na ukupnom ograničenju, ništa se ne upiše. Nedovršeno se nastavlja u sljedećem pokretanju. Trajanje svakog dijela piše u `docs/data/projekat.json` pod `zadnje.trajanje_s`.
 - Dio GitHub servera (Amazon) ne dobija vezu sa meteo.co.me. Tada satni posao ZHMS-a padne, a propuštene sate nadoknadi prvo sljedeće uspješno pokretanje, jer ZHMS drži 12 dana. OGIMET i Open-Meteo rade sa svih servera.
 
 ## Licenca

@@ -18,7 +18,9 @@ concurrency:
 jobs:
   proracun:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # Svaki korak ima svoje vremensko ograničenje, a dugi poslovi i unutrašnje (15 min za dopunu starih proračuna),
+    # da posao uvijek stigne do upisa. Kad ga GitHub prekine na ukupnom ograničenju, ništa se ne upiše.
+    timeout-minutes: 75
     env:
       PROGNOZA_OUT: izlaz
       PROGNOZA_DATA: docs/data
@@ -38,6 +40,7 @@ jobs:
           key: playwright-1.48.0-${{ runner.os }}
 
       - name: Instalacija
+        timeout-minutes: 10
         run: |
           pip install -r requirements.txt
           python -m playwright install --with-deps chromium
@@ -45,30 +48,37 @@ jobs:
       - name: Preuzimanje za stranicu (ZHMS i Open-Meteo)
         id: preuzmi
         continue-on-error: true
+        timeout-minutes: 8
         run: python skripte/preuzmi.py
 
       - name: Dnevna arhiva za stranicu
         if: steps.preuzmi.outcome == 'success'
+        timeout-minutes: 5
         run: python skripte/spremi.py
 
       - name: Arhiva proračuna svih modela i dopuna starih
         if: always()
+        timeout-minutes: 25
         run: python skripte/arhiviraj.py
 
       - name: SYNOP izvještaji (OGIMET), zadnja 3 dana i dopuna unazad do 2024
         if: always()
+        timeout-minutes: 8
         run: python skripte/synop.py
 
       - name: Statistika (jednom dnevno)
         if: steps.preuzmi.outcome == 'success'
         continue-on-error: true
+        timeout-minutes: 8
         run: python skripte/statistika.py
 
       - name: Vjerovatnoća kiše 1-7 dana (obuka jednom dnevno)
         if: steps.preuzmi.outcome == 'success'
         continue-on-error: true
+        timeout-minutes: 10
         run: python skripte/vjerovatnoca.py
 
       - name: Upis u repozitorijum
         if: always()
+        timeout-minutes: 5
         run: bash skripte/upis.sh "Proračun" docs/data arhiva cache
