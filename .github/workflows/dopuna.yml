@@ -59,7 +59,8 @@ jobs:
         run: python skripte/preuzmi.py
 
       - name: Dnevna arhiva
-        if: steps.preuzmi.outcome == 'success'
+        id: spremi
+        if: always() && hashFiles('izlaz/stranica.ok') != ''
         timeout-minutes: 5
         run: python skripte/spremi.py
 
@@ -80,7 +81,7 @@ jobs:
         run: python skripte/arhiviraj.py
 
       - name: Statistika i obuka iznova
-        if: steps.preuzmi.outcome == 'success'
+        if: always() && steps.spremi.outcome == 'success'
         continue-on-error: true
         timeout-minutes: 15
         run: |

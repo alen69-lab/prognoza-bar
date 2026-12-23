@@ -21,6 +21,19 @@ Z = d.get('Z') or {}
 pairs = Z.pop('pairs', None) or {}
 rpairs = Z.pop('rpairs', None) or {}
 dump = lambda obj, path: json.dump(obj, open(path, 'w', encoding='utf-8'), separators=(',', ':'), ensure_ascii=False)
+# meteo.co.me did not answer: keep the ZHMS part of the previous page data (verification, warnings, official text),
+# marked with the time it came from. Measurements carry their own times and the page shows only fresh ones.
+if not (Z.get('obs') or Z.get('now') or Z.get('fc')):
+    try:
+        old = json.load(open(os.path.join(DATA, 'forecast', 'latest.json'), encoding='utf-8'))
+        oz = {k: v for k, v in (old.get('Z') or {}).items() if k not in ('pairs', 'rpairs')}
+        if oz:
+            oz['iz'] = oz.get('iz') or old.get('gen')
+            Z = d['Z'] = {**oz, **Z}
+            for k in ('zhms_wrf_gfs', 'zhms_wrf_ecmwf'):  # WRF columns are aligned to the old hours: dropped
+                (d.get('H') or {}).get('z', {}).pop(k, None)
+    except Exception:
+        pass
 
 dump(d, os.path.join(DATA, 'forecast', 'latest.json'))
 

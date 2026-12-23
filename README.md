@@ -515,7 +515,7 @@ docs/index.html                  stranica
 - Ako neko pokretanje ne uspije, propušteni proračuni modela od 00 i 12 UTC se kasnije dopune iz arhive Open-Meteo, a mjerenja iz 12-dnevnog niza ZHMS-a. Trajno se gube samo proračuni od 06 i 18 UTC i ansambl tog termina.
 - Izvori: mjerenja, upozorenja i WRF tabele ZHMS (meteo.co.me); SYNOP izvještaji ZHMS-a preko OGIMET-a (ogimet.com); modeli i ansambli preko Open-Meteo (CC BY 4.0).
 - Dugi koraci imaju vremensko ograničenje (dopuna starih proračuna 15 min u redovnom proračunu i 60 min u dopuni, SYNOP 10 i 30 min), da bi posao uvijek stigao do upisa. Stari proračuni se preuzimaju po četiri istovremeno: jedan traje 20 do 70 sekundi, jer Open-Meteo svaki proračun čita iz arhive. Ako GitHub prekine posao na ukupnom ograničenju, ništa se ne upiše. Nedovršeno se nastavlja u sljedećem pokretanju. Trajanje svakog dijela piše u `docs/data/projekat.json` pod `zadnje.trajanje_s`.
-- Dio GitHub servera (Amazon) ne dobija vezu sa meteo.co.me. Tada satni posao ZHMS-a padne, a propuštene sate nadoknadi prvo sljedeće uspješno pokretanje, jer ZHMS drži 12 dana. OGIMET i Open-Meteo rade sa svih servera.
+- Dio GitHub servera (Amazon) ne dobija vezu sa meteo.co.me. Tada satni posao ZHMS-a padne, a propuštene sate nadoknadi prvo sljedeće uspješno pokretanje, jer ZHMS drži 12 dana. OGIMET i Open-Meteo rade sa svih servera. Kad meteo.co.me ne odgovara, proračun modela se ipak preuzima i stranica se osvježava; dio ZHMS-a (upozorenja, tekst prognoze) ostaje iz prethodnog uspješnog preuzimanja, a korak preuzimanja se označi kao neuspješan.
 
 ## Licenca
 

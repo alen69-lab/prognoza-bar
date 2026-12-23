@@ -148,7 +148,8 @@ for (const [k, p] of Object.entries(META)) { try { const r = await fetch(`https:
 
 // 7) ZHMS (meteo.co.me): measured data for station Bar 02BAR010, WRF runs, warnings, official text. Runs same-origin in a meteo.co.me tab.
 const Z = {};
-const TXT = async p => { const r = await fetch(p, { cache: 'no-store' }); if (!r.ok) throw new Error(p + ' ' + r.status); return r.text(); };
+const ZOK = location.hostname.endsWith('meteo.co.me');
+const TXT = async p => { if (!ZOK) throw new Error('meteo.co.me nije dostupan'); const r = await fetch(p, { cache: 'no-store' }); if (!r.ok) throw new Error(p + ' ' + r.status); return r.text(); };
 const tzf = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
 const locKey = ms => { const p = {}; tzf.formatToParts(new Date(ms)).forEach(x => p[x.type] = x.value); return `${p.year}-${p.month}-${p.day}T${String(+p.hour % 24).padStart(2, '0')}:00`; };
 try {

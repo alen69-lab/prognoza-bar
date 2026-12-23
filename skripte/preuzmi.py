@@ -31,12 +31,32 @@ async def open_zhms(p):
         except Exception as e:  # ZHMS sajt zna da odgovara sporo
             last = e
             await asyncio.sleep(15)
+    await browser.close()
     raise SystemExit(f'meteo.co.me nije dostupan: {last}')
 
 
+async def open_plain(p):
+    """Without meteo.co.me: a page on Open-Meteo's own domain, so the model part of refresh.js still runs."""
+    browser = await p.chromium.launch()
+    page = await browser.new_page(locale='sr-ME', timezone_id='Europe/Podgorica')
+    try:
+        await page.goto('https://api.open-meteo.com/v1/forecast?latitude=42.1&longitude=19.1&current=temperature_2m',
+                        wait_until='domcontentloaded', timeout=60000)
+    except Exception:
+        pass
+    return browser, page
+
+
 async def puni():
+    zhms_err = None
     async with async_playwright() as p:
-        browser, page = await open_zhms(p)
+        try:
+            browser, page = await open_zhms(p)
+        except SystemExit as e:
+            # Models and ensembles do not depend on ZHMS: they are still fetched and written, and this step still
+            # ends with an error, so the unreachable ZHMS stays visible in Actions.
+            zhms_err = str(e)
+            browser, page = await open_plain(p)
         if os.path.exists(CACHE) and time.time() - os.path.getmtime(CACHE) < 32 * 86400:
             await page.evaluate('x => { window.__barNormals = x; }', json.load(open(CACHE, encoding='utf-8')))
         dana = int(os.environ.get('PROGNOZA_DANA') or 12)
@@ -58,6 +78,9 @@ async def puni():
         sys.exit('Stiglo je manje od 3 modela; ništa se ne upisuje.')
     if not any((summary.get('ens') or {}).values()):
         sys.exit('Ansambl nije vratio nijednog člana; ništa se ne upisuje.')
+    open(os.path.join(OUT, 'stranica.ok'), 'w').write('1')  # the page data may be written
+    if zhms_err:
+        sys.exit(zhms_err + ' (prognoza modela je preuzeta i upisuje se bez novih podataka ZHMS)')
 
 
 async def uzivo():
