@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: "Ako koristite ovaj kod ili rezultate, navedite ih ovako."
+title: "Prognoza za Bar: arhiva, provjera i kalibracija numeričkih prognoza vremena za Bar, Crna Gora"
+type: software
+authors:
+  - family-names: "Demirović"
+    given-names: "Alen"
+repository-code: "https://github.com/alen69-lab/prognoza-bar"
+url: "https://alen69-lab.github.io/prognoza-bar/"
+license: PolyForm-Noncommercial-1.0.0
+keywords:
+  - weather forecast verification
+  - ensemble calibration
+  - precipitation
+  - Montenegro

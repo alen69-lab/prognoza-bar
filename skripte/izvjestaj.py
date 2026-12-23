@@ -451,6 +451,7 @@ img{{width:100%;break-inside:avoid;page-break-inside:avoid;margin:4px 0;display:
 <h2>Pojmovi</h2>
 <p><b>Dan unaprijed</b>: razlika između ciljanog dana i datuma proračuna od 00 UTC (0 = prognoza za isti dan). <b>Prosječna greška</b>: srednja apsolutna razlika prognoze i mjerenja. <b>Tačno kiša/suvo</b>: udio dana u kojima je prognoza tačno rekla da li će pasti ≥1 mm. <b>Brierov skor</b>: srednja kvadratna greška šanse. <b>Provjera</b>: metoda se ocjenjuje samo na danima koje u obuci nije vidjela.</p>
 <p class="muted">Izvori: mjerenja ZHMS (meteo.co.me) i SYNOP izvještaji ZHMS-a preko OGIMET-a (ogimet.com); modeli i ansambli preko Open-Meteo (CC BY 4.0): ECMWF, DWD, Arpae, DMI, Météo-France, Met Office, NOAA, ECCC.</p>
+<p class="muted">Privatni istraživački projekat, a ne službena prognoza ni upozorenje, i nije povezan sa ZHMS-om. Rezultati mogu biti netačni i ne smiju biti jedini osnov za odluke o bezbjednosti ili izvođenju radova. Koristi se na sopstvenu odgovornost. © {NOW.year} Alen Demirović, CC BY-NC 4.0.</p>
 </body></html>"""
     hp = os.path.join(OUT, 'izvjestaj.html')
     open(hp, 'w', encoding='utf-8').write(html)

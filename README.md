@@ -536,4 +536,13 @@ docs/index.html                  stranica
 
 ## Licenca
 
-Kod (skripte, stranica, workflowi) je pod MIT licencom, vidi `LICENSE`: svako, i ZHMS, smije da ga koristi, mijenja i dijeli, uz navođenje autora. Licenca ne obuhvata tuđe podatke u repozitorijumu. Mjerenja, SYNOP izvještaji, upozorenja i WRF tabele ZHMS ostaju podaci ZHMS-a i uz njih se navodi ZHMS kao izvor; SYNOP poruke su preuzete preko OGIMET-a. Prognoze modela preko Open-Meteo su pod CC BY 4.0 i traže navođenje izvora.
+- **Kod** je pod licencom PolyForm Noncommercial 1.0.0 (`LICENSE`): smije da se koristi, mijenja i dijeli za nekomercijalne svrhe, uz navođenje autora. To obuhvata i državne ustanove, škole i istraživačke organizacije, dakle i ZHMS. Komercijalna upotreba traži pisanu dozvolu autora.
+- **Izvještaji, tekstovi i rezultati analize** su pod CC BY-NC 4.0.
+- **Podaci ZHMS-a i modela** nisu obuhvaćeni ovim licencama, vidi `NOTICE.md`.
+- Verzije do 23.12.2026. (zaključno sa `faca1f7`) bile su pod MIT licencom.
+
+Kako navesti projekat piše u `CITATION.cff`, a na GitHubu preko dugmeta *Cite this repository*.
+
+## Odricanje odgovornosti
+
+Ovo je privatni istraživački projekat, a ne službena prognoza ni upozorenje, i nije povezan sa ZHMS-om. Rezultati ne smiju biti jedini osnov za odluke o bezbjednosti, betoniranju ili skidanju oplate. Cijeli tekst je u `DISCLAIMER.md`.
