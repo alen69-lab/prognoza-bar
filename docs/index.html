@@ -188,6 +188,7 @@ footer a{color:var(--rain)}
 .strip{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:2px}
 .strip span{height:26px;border-radius:3px;display:flex;align-items:center;justify-content:center;font-family:var(--f-data);font-size:10px;position:relative}
 .strip span.past{opacity:.35}
+.strip span.obs{outline:1px dashed var(--muted);outline-offset:-1px}
 .strip span.now::after{content:"";position:absolute;inset:-2px;border:1.5px solid var(--temp);border-radius:4px}
 .shours{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:2px;font-family:var(--f-data);font-size:9px;color:var(--muted)}
 .rmeta{font-size:13px;color:var(--muted);display:flex;flex-wrap:wrap;gap:4px 10px}
@@ -286,7 +287,7 @@ footer a{color:var(--rain)}
 
   <section id="srain" hidden>
     <h2>Kiša · 7 dana</h2>
-    <p class="sub">Šansa za najmanje 1 mm u danu, iz 212 članova ansambla. Traka je dan po 3 sata: što tamnije, to je veća šansa za kišu u tom periodu.</p>
+    <p class="sub">Šansa za najmanje 1 mm u danu, iz 212 članova ansambla. Traka je dan po 3 sata: što tamnije, to je veća šansa za kišu u tom periodu. Za danas su protekli periodi uokvireni isprekidano i pokazuju izmjerenu kišu u Baru (ZHMS, mm), a procenat važi za ostatak dana.</p>
     <p class="rverd" id="rainVerd" hidden></p>
     <p class="skoro" id="skoro" hidden></p>
     <div class="rw" id="rainWeek"></div>
@@ -737,16 +738,21 @@ function renderRain(){
   const pr=prevRun(),prev={};if(pr&&pr.date&&pr.pr1)pr.date.forEach((d,k)=>prev[d]=prevChance(pr,d,k));
   let html='';const wins=[];
   const af=amtF();
-  for(let k=0;k<7&&i0+k<D.date.length;k++){const i=i0+k,d=D.date[i],o=dOf(pw(d)),p=chanceAt(i)??0,bl=rainBlocks(d),q50=D.p50[i]==null?null:D.p50[i]*af,q90=D.p90[i]==null?null:D.p90[i]*af;
+  const BD=NOWD&&NOWD.bar_dan&&NOWD.bar_dan.d===today?NOWD.bar_dan:null;
+  for(let k=0;k<7&&i0+k<D.date.length;k++){const i=i0+k,d=D.date[i],o=dOf(pw(d)),bl=rainBlocks(d),q50=D.p50[i]==null?null:D.p50[i]*af,q90=D.p90[i]==null?null:D.p90[i]*af;
+    // today: past 3-hour blocks show what ZHMS measured in Bar, and the chance is for the rest of the day only
+    const obsDay=k===0&&BD;if(obsDay)bl.forEach(b=>{const v=BD.b3[b.h/3];if(b.past&&v!=null)b.obs=v;});
+    const rest=bl.filter(b=>!b.past);
+    const p=obsDay?(rest.length?Math.max(...rest.map(b=>b.p??0)):0):(chanceAt(i)??0);
     const lbl=k===0?'danas':k===1?'sutra':o.wd;
-    const dry=p<15&&(q90??0)<1;
+    const dry=p<15&&(obsDay?true:(q90??0)<1);
     let ag='';const mi=(MD.date||[]).indexOf(d);if(mi>=0){const v=Object.values(MD.m||{}).map(m=>(m.P||[])[mi]).filter(x=>x!=null);if(v.length)ag=`${v.filter(x=>x>=1).length}/${v.length} modela`;}
-    let tr='';if(prev[d]!=null){const dl=p-prev[d];if(Math.abs(dl)>=5)tr=`<span class="trend ${dl>0?'up':''}">${dl>0?'↑':'↓'}${Math.abs(dl)}</span>`;}
-    const strip=bl.length?`<div class="strip">${bl.map(b=>{const a=(0.06+0.94*b.p/100).toFixed(2);const fg=b.p>=55?'var(--bg)':'var(--ink)';return `<span class="${b.past?'past':''}${b.now?' now':''}" style="background:color-mix(in srgb,var(--rain) ${Math.round(a*100)}%,var(--surface-2));color:${fg}" title="${hh(b.h)}–${hh(b.h+3)}h: ${b.p}% · ${nf(b.m,1)} mm (do ${nf(b.q,1)})">${b.p>=10?b.p:''}</span>`;}).join('')}</div><div class="shours">${bl.map(b=>`<span>${hh(b.h)}</span>`).join('')}</div>`:'';
+    let tr='';if(prev[d]!=null&&!obsDay){const dl=p-prev[d];if(Math.abs(dl)>=5)tr=`<span class="trend ${dl>0?'up':''}">${dl>0?'↑':'↓'}${Math.abs(dl)}</span>`;}
+    const strip=bl.length?`<div class="strip">${bl.map(b=>{if(b.obs!=null){const a=b.obs>=0.2?Math.min(1,0.35+b.obs/8):0.06;return `<span class="obs" style="background:color-mix(in srgb,var(--rain) ${Math.round(a*100)}%,var(--surface-2));color:${a>=0.55?'var(--bg)':'var(--ink)'}" title="${hh(b.h)}–${hh(b.h+3)}h: izmjereno ${nf(b.obs,1)} mm (ZHMS Bar)">${b.obs>=0.1?nf(b.obs,b.obs<10?1:0):''}</span>`;}const a=(0.06+0.94*b.p/100).toFixed(2);const fg=b.p>=55?'var(--bg)':'var(--ink)';return `<span class="${b.past?'past':''}${b.now?' now':''}" style="background:color-mix(in srgb,var(--rain) ${Math.round(a*100)}%,var(--surface-2));color:${fg}" title="${hh(b.h)}–${hh(b.h+3)}h: ${b.p}% · ${nf(b.m,1)} mm (do ${nf(b.q,1)})">${b.p>=10?b.p:''}</span>`;}).join('')}</div><div class="shours">${bl.map(b=>`<span>${hh(b.h)}</span>`).join('')}</div>`:'';
     const t=rainTiming(bl);
     const meta=[t?`<span class="t">${t}</span>`:'',(heavyAt(i)||0)>=20?`<span class="hv">≥10 mm: ${heavyAt(i)}%</span>`:'',ag?`<span>${ag}</span>`:'',tr].filter(Boolean).join('');
     html+=`<div class="rrow"><div class="dname"><b>${lbl}</b>${o.d}.${o.m}.</div>
-      <div class="rpct num"><b class="${dry?'dry':''}">${p}%</b>${dry?'<span>suvo</span>':`<span>${nf(q50,q50<10?1:0)} mm</span><small>do ${nf(q90,0)} mm</small>`}</div>
+      <div class="rpct num">${obsDay?`<b class="${dry?'dry':''}">${p}%</b><small>ostatak dana</small>${BD.mm>=0.1?`<span>palo ${nf(BD.mm,BD.mm<10?1:0)} mm</span><small>do ${hh(+BD.do.slice(11,13))}h, ZHMS</small>`:'<small>do sada suvo</small>'}`:`<b class="${dry?'dry':''}">${p}%</b>${dry?'<span>suvo</span>':`<span>${nf(q50,q50<10?1:0)} mm</span><small>do ${nf(q90,0)} mm</small>`}`}</div>
       <div class="rinfo">${strip}${meta?`<div class="rmeta num">${meta}</div>`:''}</div></div>`;
     let run=[];[...bl.filter(b=>b.h>=6&&b.h<=15),null].forEach(b=>{if(b&&!b.past&&b.p<20){run.push(b);return;}if(run.length>=2)wins.push({d,h0:run[0].h,h1:run[run.length-1].h+3,k});run=[];});
   }
@@ -1141,7 +1147,7 @@ function renderAll(){
   db.doc('model/prob').onSnapshot(s=>{PROB=s.exists?s.data():null;if(F){try{renderRain();renderProb();renderDays();}catch(e){}}},()=>{});
   db.doc('projekat').onSnapshot(s=>{PROJ=s.exists?s.data():null;try{renderProj();}catch(e){}},()=>{});
   db.doc('model/analiza').onSnapshot(s=>{ANAL=s.exists?s.data():null;try{renderProj();}catch(e){}},()=>{});
-  db.doc('now').onSnapshot(s=>{NOWD=s.exists?s.data():null;if(F){try{renderSkoro();renderNear();}catch(e){}}},()=>{});
+  db.doc('now').onSnapshot(s=>{NOWD=s.exists?s.data():null;if(F){try{renderSkoro();renderNear();renderRain();}catch(e){}}},()=>{});
   db.collection('reports').orderBy('date','desc').limit(4).onSnapshot(q=>{REPORTS=q.docs.map(d=>d.data());try{renderStats();}catch(e){}},()=>{});
   setInterval(()=>{if(F){renderHeader();renderNow();}},5*60*1000);
 })();

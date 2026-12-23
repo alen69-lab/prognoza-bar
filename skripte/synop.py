@@ -228,7 +228,15 @@ def dnevno(rep):
 
 
 # ---------------------------------------------------------------- download
+_LAST = [0.0]
+GAP_S = 21  # OGIMET allows one slow query per IP every 20 s (HTTP 501 "quota limit for slow queries")
+
+
 def fetch(begin, end, block='134'):
+    wait = _LAST[0] + GAP_S - time.time()
+    if wait > 0:
+        time.sleep(wait)
+    _LAST[0] = time.time()
     url = f'https://www.ogimet.com/cgi-bin/getsynop?block={block}&begin={begin:%Y%m%d%H%M}&end={end:%Y%m%d%H%M}'
     req = urllib.request.Request(url, headers={'User-Agent': 'prognoza-bar (GitHub Actions, nekomercijalni projekat)'})
     with urllib.request.urlopen(req, timeout=150) as r:
@@ -288,7 +296,7 @@ def main():
     # Backfill: only the stations used in the analysis, one request each; OGIMET is slow for long spans, so the span adapts:
     # halved after a timeout or error (and the same period retried), lengthened while requests are quick.
     span_days = int(st.get('raspon') or 10)
-    secs, errs = [], []
+    secs, errs, quota = [], [], 0
 
     def get_span(a, b):
         n = 0
@@ -299,7 +307,6 @@ def main():
             secs.append(round(time.time() - t1))
             save_days(rows)
             n += len(rows)
-            time.sleep(5)
         return n
 
     while budget > 0 and first > OLDEST:
@@ -312,12 +319,17 @@ def main():
             n = get_span(start, first)
         except Exception as e:
             errs.append(f'{start} ({span} d): {str(e)[:160]}')
+            if 'quota' in str(e) and quota < 3:  # too soon after the previous query: same period again, after a pause
+                quota += 1
+                time.sleep(GAP_S)
+                continue
             if span_days > 2:
                 span_days = max(2, span_days // 2)
                 time.sleep(15)
                 continue
             log.append(f'dopuna od {start}: greška {e}')
             break
+        quota = 0
         if secs and max(secs[-len(BACK_ST):]) < 40:
             span_days = min(20, span_days + 2)
         if not n:

@@ -174,6 +174,22 @@ for c, n in ST.items():
     nb.append({'c': c, 'n': n, 'last': lk, 'p1': sums(c, [lk]), 'p3': sums(c, [shift(lk, -2), shift(lk, -1), lk]),
                'p24': sums(c, [shift(lk, -h) for h in range(23, -1, -1)])})
 out['st'] = nb
+# Bar today (local day): rain measured so far and per 3-hour block (ZHMS stamp h = rain in the hour ending at h, so the
+# block 00-03 h holds the stamps 01, 02 and 03, and the block 21-24 h ends with the next day's 00:00), for the page.
+if t:
+    day = datetime.date.fromisoformat(t[:10]) if t[11:13] != '00' else datetime.date.fromisoformat(t[:10]) - datetime.timedelta(days=1)
+    pb = series('02BAR010')
+    d0 = datetime.datetime(day.year, day.month, day.day)
+    keys = [(d0 + datetime.timedelta(hours=h)).strftime('%Y-%m-%dT%H:00') for h in range(1, 25)]
+    upto = [k for k in keys if k <= t]
+    got = [pb.get(k) for k in upto]
+    b3 = []
+    for b in range(8):
+        ks = keys[3 * b:3 * b + 3]
+        v = [pb.get(k) for k in ks]
+        b3.append(round(sum(v), 1) if ks[-1] <= t and all(x is not None for x in v) else None)
+    out['bar_dan'] = {'d': day.isoformat(), 'do': t, 'mm': round(sum(x for x in got if x is not None), 1),
+                      'nedostaje': sum(1 for x in got if x is None), 'b3': b3}
 F = jload(os.path.join(DATA, 'forecast', 'latest.json')) or {}
 NC = jload(os.path.join(DATA, 'model', 'nowcast.json')) or {}
 H = F.get('H') or {}

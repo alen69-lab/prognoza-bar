@@ -60,6 +60,7 @@ class RateLimited(Exception):
 
 def _http(url):
     req = urllib.request.Request(url, headers={'User-Agent': 'prognoza-bar (GitHub Actions, nekomercijalni projekat)'})
+    minute = 0
     for attempt in range(3):
         try:
             with urllib.request.urlopen(req, timeout=90) as r:
@@ -67,6 +68,11 @@ def _http(url):
         except urllib.error.HTTPError as e:
             body = e.read().decode('utf-8', 'replace')
             if e.code == 429:
+                # the per-minute limit clears in a minute; the hourly and daily ones (shared runner IPs) do not
+                if 'inute' in body and minute < 2:
+                    minute += 1
+                    time.sleep(65)
+                    continue
                 raise RateLimited(body[:200])
             if e.code == 400:
                 try:
@@ -375,8 +381,8 @@ def backfill(state, budget):
                         save_gz(rec, path_run('runovi', m, R)); done.append(f'{m} {R}')
                     else:
                         miss.setdefault(m, []).append(R); failed += 1
-                except RateLimited:
-                    stop = stop or 'Open-Meteo traži pauzu (429); nastavak u sljedećem pokretanju'
+                except RateLimited as e:
+                    stop = stop or f'Open-Meteo traži pauzu (429: {str(e)[:120]}); nastavak u sljedećem pokretanju'
                 except Exception as e:
                     stop = stop or f'prekinuto: {e}'
                 submit()
