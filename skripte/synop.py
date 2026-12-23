@@ -21,6 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ARH = os.environ.get('PROGNOZA_ARHIVA', os.path.join(ROOT, 'arhiva'))
 SDIR = os.path.join(ARH, 'synop')
 OLDEST = datetime.date(2024, 1, 1)
+BACK_ST = ('13461', '13463')  # backfill: Bar and Podgorica-Grad, the stations the analysis uses
 LINE = re.compile(r'^(\d{5}),(\d{4}),(\d\d),(\d\d),(\d\d),(\d\d),(.*)$')
 TR = {1: 6, 2: 12, 3: 18, 4: 24, 5: 1, 6: 2, 7: 3, 8: 9, 9: 15}
 KT = 0.514444
@@ -227,10 +228,10 @@ def dnevno(rep):
 
 
 # ---------------------------------------------------------------- download
-def fetch(begin, end):
-    url = f'https://www.ogimet.com/cgi-bin/getsynop?block=134&begin={begin:%Y%m%d%H%M}&end={end:%Y%m%d%H%M}'
+def fetch(begin, end, block='134'):
+    url = f'https://www.ogimet.com/cgi-bin/getsynop?block={block}&begin={begin:%Y%m%d%H%M}&end={end:%Y%m%d%H%M}'
     req = urllib.request.Request(url, headers={'User-Agent': 'prognoza-bar (GitHub Actions, nekomercijalni projekat)'})
-    with urllib.request.urlopen(req, timeout=120) as r:
+    with urllib.request.urlopen(req, timeout=150) as r:
         txt = r.read().decode('utf-8', 'replace')
     rows = [ln.strip() for ln in txt.splitlines() if LINE.match(ln.strip())]
     if not rows and txt.strip():
@@ -284,27 +285,44 @@ def main():
     first = min(cand) if cand else now.date()
     empty = st.get('prazno') or []
     done = 0
+    # Backfill: only the stations used in the analysis, one request each; OGIMET is slow for long spans, so the span adapts:
+    # halved after a timeout or error (and the same period retried), lengthened while requests are quick.
+    span_days = int(st.get('raspon') or 10)
+    secs, errs = [], []
 
     def get_span(a, b):
-        rows = fetch(datetime.datetime(a.year, a.month, a.day, tzinfo=UTC), datetime.datetime(b.year, b.month, b.day, tzinfo=UTC) - datetime.timedelta(minutes=1))
-        save_days(rows)
-        return len(rows)
+        n = 0
+        for code in BACK_ST:
+            t1 = time.time()
+            rows = fetch(datetime.datetime(a.year, a.month, a.day, tzinfo=UTC),
+                         datetime.datetime(b.year, b.month, b.day, tzinfo=UTC) - datetime.timedelta(minutes=1), block=code)
+            secs.append(round(time.time() - t1))
+            save_days(rows)
+            n += len(rows)
+            time.sleep(5)
+        return n
 
     while budget > 0 and first > OLDEST:
         if time.time() - t0 > rok:
             log.append(f'zaustavljeno poslije {rok // 60} min (ograničenje vremena)')
             break
-        span = min(budget, 15, (first - OLDEST).days)
+        span = min(budget, span_days, (first - OLDEST).days)
         start = first - datetime.timedelta(days=span)
         try:
             n = get_span(start, first)
         except Exception as e:
+            errs.append(f'{start} ({span} d): {str(e)[:160]}')
+            if span_days > 2:
+                span_days = max(2, span_days // 2)
+                time.sleep(15)
+                continue
             log.append(f'dopuna od {start}: greška {e}')
             break
+        if secs and max(secs[-len(BACK_ST):]) < 40:
+            span_days = min(20, span_days + 2)
         if not n:
             empty.append([start.isoformat(), first.isoformat()])
         first, budget, done = start, budget - span, done + span
-        time.sleep(8)
     if first <= OLDEST and budget > 0 and empty:  # retry empty spans once, after the backfill reached the start
         a, b = empty.pop(0)
         try:
@@ -312,6 +330,8 @@ def main():
         except Exception as e:
             empty.insert(0, [a, b])
             log.append(f'ponovo {a}: greška {e}')
+    st['raspon'] = span_days
+    st['zadnje'] = {'vrijeme': now.isoformat(timespec='minutes'), 'dana': done, 'sekunde_po_upitu': secs, 'greske': errs[-5:]}
     st.update({'najstariji': first.isoformat(), 'prazno': empty})
     os.makedirs(ARH, exist_ok=True)
     json.dump(st, open(sp, 'w', encoding='utf-8'), indent=1)
