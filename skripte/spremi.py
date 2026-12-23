@@ -46,6 +46,12 @@ if isinstance(D.get('src'), dict):
 rid = d['gen'][:16].replace(':', '-')
 dump(snap, os.path.join(DATA, 'runs', rid + '.json'))
 
+# pairs written with the old hour rule (no "sat" field) are corrected once
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import zhms_sat
+zhms_sat.ispravi()
+
 new = []
 for day, rec in sorted(pairs.items()):
     p = os.path.join(DATA, 'pairs', day + '.json')

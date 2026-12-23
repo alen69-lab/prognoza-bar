@@ -5,6 +5,7 @@ const TZ = 'Europe/Podgorica', errs = [];
 const TXT = async p => { const r = await fetch(p, { cache: 'no-store' }); if (!r.ok) throw new Error(p + ' ' + r.status); return r.text(); };
 const tzf = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
 const locKey = ms => { const p = {}; tzf.formatToParts(new Date(ms)).forEach(x => p[x.type] = x.value); return `${p.year}-${p.month}-${p.day}T${String(+p.hour % 24).padStart(2, '0')}:00`; };
+const ZSAT = 2 * 36e5; // oznaka ZHMS je kraj sata u UTC+2 (skripte/zhms_sat.py)
 const num = v => { if (v === null || v === '' || v === undefined) return null; const x = parseFloat(v); return isNaN(x) ? null : Math.round(x * 10) / 10; };
 const ST = [['02BAR010', 'Bar'], ['02VIRP20', 'Virpazar'], ['02ULCN10', 'Ulcinj'], ['02BUDV20', 'Budva'], ['02CTNJ10', 'Cetinje'], ['02PDGR10', 'Podgorica'], ['02HNOV10', 'Herceg Novi']];
 const out = { v: 1, gen: new Date().toISOString(), pos: null, st: {}, errs };
@@ -22,7 +23,7 @@ for (const [c, n] of ST) {
     const m = gt.match(/var DataAll\s*=\s*(\{[\s\S]*?\});\s*(var|function|\/\/)/);
     const A = Function('return ' + m[1])();
     const o = {};
-    const put = (arr, k, f) => (arr || []).forEach(([ms, v]) => { const key = locKey(ms - 36e5); (o[key] = o[key] || {})[k] = f(num(v)); });
+    const put = (arr, k, f) => (arr || []).forEach(([ms, v]) => { const key = locKey(ms - ZSAT); (o[key] = o[key] || {})[k] = f(num(v)); });
     put(A.G1 && A.G1.T, 'T', x => x); put(A.G1 && A.G1.H, 'RH', x => x == null ? null : Math.round(x)); put(A.G1 && A.G1.RR, 'P', x => x);
     put(A.G2 && A.G2.BRV, 'W', x => x == null ? null : Math.round(x * 3.6));
     const keys = Object.keys(o).sort().slice(-48);

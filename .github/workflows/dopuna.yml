@@ -2,9 +2,9 @@ name: Dopuna arhive
 
 # Ručno (Actions > Dopuna arhive > Run workflow). Tri stvari:
 #  1. traži od ZHMS-a duži niz satnih mjerenja (ako ZHMS vrati samo 12 dana, ništa se ne dodaje);
-#  2. dopunjuje SYNOP izvještaje (OGIMET) unazad do 1.1.2024;
+#  2. preuzima SYNOP izvještaje (OGIMET) za zadnja 3 dana;
 #  3. dopunjuje proračune modela od 00 i 12 UTC iz arhive Open-Meteo, više nego redovni proračun
-#     (ECMWF IFS od 14.3.2024, ostali od 2.4.2026, najviše do 16 dana prije prvog mjerenja).
+#     (najviše do 16 dana prije prvog mjerenja u projektu, dakle od 15.10.2026).
 # Postojeći dani i runovi se ne mijenjaju.
 on:
   workflow_dispatch:
@@ -68,7 +68,7 @@ jobs:
         timeout-minutes: 5
         run: python skripte/spremi.py
 
-      - name: SYNOP izvještaji (OGIMET), zadnja 3 dana i dopuna unazad do 2024
+      - name: SYNOP izvještaji (OGIMET), zadnja 3 dana
         if: always()
         timeout-minutes: 35
         env:

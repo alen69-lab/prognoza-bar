@@ -51,5 +51,12 @@ jobs:
       - name: Arhiva mjerenja i stanje sada
         run: python skripte/uzivo.py
 
+      # Ansambl se ne može skinuti naknadno, pa i satni posao provjeri ima li novog proračuna. Radi i kad ZHMS ne odgovori.
+      - name: Novi proračuni modela i ansambala
+        if: always()
+        timeout-minutes: 5
+        run: python skripte/arhiviraj.py --uzivo
+
       - name: Upis u repozitorijum
-        run: bash skripte/upis.sh "Mjerenja" arhiva/zivo arhiva/mjerenja arhiva/_stanje_mjerenja.json docs/data/now.json
+        if: always()
+        run: bash skripte/upis.sh "Mjerenja" arhiva/runovi arhiva/ansambl arhiva/zivo arhiva/mjerenja arhiva/_stanje_mjerenja.json docs/data/now.json

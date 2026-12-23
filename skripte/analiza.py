@@ -21,6 +21,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import synop  # noqa: E402
+import zhms_sat  # noqa: E402
 
 TZ = ZoneInfo('Europe/Podgorica')
 UTC = datetime.timezone.utc
@@ -107,7 +108,7 @@ def load_obs():
             for i, x in enumerate(vals):
                 if x is None or str(i) in bad:
                     continue
-                k = (t0 + datetime.timedelta(hours=i - 1)).astimezone(TZ).strftime('%Y-%m-%dT%H')
+                k = (t0 + datetime.timedelta(hours=i - zhms_sat.POMAK)).astimezone(TZ).strftime('%Y-%m-%dT%H')
                 hourly[loc].setdefault(k, {})[var] = round(x * mul, 1)
     gust = {loc: {} for loc in LOCS}
     for f in glob.glob(os.path.join(ARH, 'zivo', '*', '*.json')):
@@ -136,6 +137,8 @@ def load_obs():
         for k, v in hh.items():
             days.setdefault(k[:10], []).append(v)
         for d, lst in days.items():
+            if d >= NOW.astimezone(TZ).date().isoformat():
+                continue  # the current day is not finished: no daily maximum, minimum or sum yet
             rec = {}
             P = [x['P'] for x in lst if 'P' in x]
             T = [x['T'] for x in lst if 'T' in x]
@@ -216,7 +219,7 @@ SYNOP_LOC = {'13461': 'bar', '13463': '02PDGR10'}
 
 
 def load_synop_obs():
-    rep = synop.ucitaj()
+    rep = synop.ucitaj(synop.OLDEST.isoformat())  # the project uses only days since its start
     OBS = {loc: {} for loc in LOCS}
     for st, loc in SYNOP_LOC.items():
         OBS[loc] = synop.dnevno(rep.get(st) or {})
@@ -741,13 +744,13 @@ def main():
     full = {'updated': NOW.isoformat(timespec='minutes'), 'sedmica': week, 'mjerenja': {'bar_dana': len(obs_days), 'od': obs_days[0] if obs_days else None,
             'do': obs_days[-1] if obs_days else None, 'pokrivenost': cover, 'qc_oznaceno': nqc},
             'obs_sedmica': {loc: {d: OBS[loc].get(d) for d in week} for loc in LOCS},
-            'runovi': dinfo, 'ansambl_runova': einfo, 'ver': VER, 'ver_stanice': VERST, 'ver_ansambl': ENSV, 'skakanje': JUMP,
+            'sat_zhms': zhms_sat.kontrola(), 'runovi': dinfo, 'ansambl_runova': einfo, 'ver': VER, 'ver_stanice': VERST, 'ver_ansambl': ENSV, 'skakanje': JUMP,
             'promjena': EVO, 'kalibracija': CAL, 'ml': ML, 'grupe': SUM, 'dana_s_prognozom': len(det_days),
             'synop': {'stanice': syn_counts, 'dana': len(syn_days), 'od': syn_days[0] if syn_days else None, 'do': syn_days[-1] if syn_days else None,
                       'dana_s_prognozom': len(syn_fc), 'ver': VER_S, 'ver_ansambl': ENSV_S, 'kalibracija': CAL_S, 'ml': ML_S, 'grupe': SUM_S,
                       'obs_sedmica': {d: OBS_S['bar'].get(d) for d in week}}}
     jdump(full, os.path.join(OUT, 'analiza.json'))
-    page = {'updated': full['updated'], 'mjerenja': full['mjerenja'], 'dana_s_prognozom': len(det_days), 'grupe': SUM,
+    page = {'updated': full['updated'], 'mjerenja': full['mjerenja'], 'dana_s_prognozom': len(det_days), 'grupe': SUM, 'sat_zhms': full['sat_zhms'],
             'kalibracija_aktivna': {var: sum(1 for r in CAL[var].values() if r.get('aktivno')) for var in CAL},
             'ml': {k: ML.get(k) for k in ('dana', 'potrebno', 'aktivno', 'zasto')},
             'synop': {'dana': len(syn_days), 'od': syn_days[0] if syn_days else None, 'dana_s_prognozom': len(syn_fc), 'grupe': SUM_S,

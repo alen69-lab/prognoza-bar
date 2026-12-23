@@ -101,7 +101,7 @@ def merge_obs():
                     if fp not in files:
                         t0 = t.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
                         files[fp] = jload(fp) or {'stanica': c, 'naziv': ST[c], 'mjesec': mk, 't0': t0.strftime('%Y-%m-%dT%H:%MZ'),
-                                                  'vrijeme': 'UTC, vrijeme kako ga ZHMS daje uz vrijednost (aws-graph.php); u analizi se pomjera za -1 h kao i do sada',
+                                                  'vrijeme': 'UTC, vrijeme kako ga ZHMS daje uz vrijednost (aws-graph.php); stvarni kraj sata je 2 h ranije, vidi skripte/zhms_sat.py',
                                                   'serije': {}, 'qc': {}, 'izmjene': 0}
                     f = files[fp]
                     t0 = datetime.datetime.fromisoformat(f['t0'].replace('Z', '+00:00'))

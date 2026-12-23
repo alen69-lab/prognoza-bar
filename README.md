@@ -1,6 +1,6 @@
 # Prognoza za Bar
 
-Dugoročni projekat, najmanje godinu dana. Svaki proračun svakog modela se arhivira, 15–16 dana unaprijed, za Bar i šest susjednih stanica ZHMS (Virpazar, Ulcinj, Budva, Cetinje, Podgorica, Herceg Novi). Uz to idu satna mjerenja tih stanica i SYNOP izvještaji stanice Bar (13461), koji sežu do 2024. Iz te arhive se vidi:
+Dugoročni projekat, najmanje godinu dana. Svaki proračun svakog modela se arhivira, 15–16 dana unaprijed, za Bar i šest susjednih stanica ZHMS (Virpazar, Ulcinj, Budva, Cetinje, Podgorica, Herceg Novi). Uz to idu satna mjerenja tih stanica i SYNOP izvještaji stanice Bar (13461). Koriste se samo dani od početka projekta, 31.10.2026. Iz te arhive se vidi:
 
 - koliko je koji model tačan za svaki dan unaprijed;
 - kako se prognoza za isti dan mijenjala dok se taj dan približavao;
@@ -17,13 +17,13 @@ Sve radi na GitHubu, bez ikakvog računara:
 |---|---|---|
 | Arhiva proračuna svih modela, ansambla, ZHMS WRF i službene prognoze | svaka 3 sata, od 02:40 (GitHub dio zakazanih pokretanja preskoči) | `.github/workflows/prognoza.yml` |
 | Dopuna starih proračuna iz arhive Open-Meteo | uz svaki proračun, dok ne stigne do početka arhive | isto |
-| SYNOP izvještaji crnogorskih stanica (OGIMET), zadnja 3 dana i dopuna unazad do 1.1.2024 | uz svaki proračun | isto |
-| Mjerenja ZHMS (sve veličine, udari vjetra) | svaki sat u :37 | `.github/workflows/uzivo.yml` |
+| SYNOP izvještaji crnogorskih stanica (OGIMET), zadnja 3 dana | uz svaki proračun | isto |
+| Mjerenja ZHMS (sve veličine, udari vjetra) i novi ansambli | svaki sat u :37 | `.github/workflows/uzivo.yml` |
 | Nedjeljni izvještaj u PDF-u | ponedjeljkom u 06:47 | `.github/workflows/izvjestaj.yml` → `docs/izvjestaji/` |
 | Jednokratna dopuna dužim nizom | kad je pokreneš | `.github/workflows/dopuna.yml` |
 | Stranica s prognozom i napretkom projekta | stalno | `https://<korisnik>.github.io/prognoza-bar/` |
 
-Mjerenja u arhivi počinju 31.10.2026. (Bar) i 3.11.2026. (susjedne stanice). Praćenje je stalo 18.12.2026. ZHMS čuva satna mjerenja samo 12 dana unazad, pa sistem treba pokrenuti do 29.12.2026. Tada se mjerenja od 18.12. dopune sama. SYNOP izvještaji stanice Bar postoje od 2024. i dopunjuju se sami. Uz njih sistem iz arhive Open-Meteo dopunjuje proračune ECMWF IFS od marta 2024, a ostalih modela od aprila 2026. Ansambl po članovima postoji samo od pokretanja.
+Mjerenja u arhivi počinju 31.10.2026. (Bar) i 3.11.2026. (susjedne stanice). Praćenje je stalo 18.12.2026. ZHMS čuva satna mjerenja samo 12 dana unazad, pa sistem treba pokrenuti do 29.12.2026. Tada se mjerenja od 18.12. dopune sama. Projekat ide unaprijed: stariji dani od 31.10.2026. se ne dopunjuju i ne ulaze u obuku ni u provjeru (odluka od 23.12.2026.). Iz arhive Open-Meteo dopunjuju se samo proračuni od 15.10.2026, potrebni za prognoze tih dana do 16 dana unaprijed, i oni koje je propustio neki zakazani posao. Ansambl po članovima postoji samo od pokretanja.
 
 ## Šta se čuva
 
@@ -84,7 +84,7 @@ U kartici *Actions*, redom:
 
 1. **Prognoza za Bar › Run workflow.** Prvi proračun i prvih 100 starih proračuna modela. Traje 5–10 minuta.
 2. **Mjerenja ZHMS svaki sat › Run workflow.** Traje 1–2 minuta.
-3. **Dopuna arhive › Run workflow**, ostavi `365` i `600`. Ovo provjerava da li ZHMS daje više od 12 dana satnih mjerenja, preuzima SYNOP izvještaje do 1.1.2024 i 600 starih proračuna odjednom. Može se pokrenuti više puta; urađeno se ne ponavlja. Svih oko 6.700 starih proračuna (ECMWF od 2024, ostali od aprila 2026) skupi se za desetak dana i sam, uz redovne proračune.
+3. **Dopuna arhive › Run workflow**, ostavi `365` i `600`. Ovo provjerava da li ZHMS daje više od 12 dana satnih mjerenja, i preuzima do 600 proračuna koji fale od 15.10.2026. Može se pokrenuti više puta; urađeno se ne ponavlja. Isto se skupi i samo, uz redovne proračune.
 4. **Nedjeljni izvještaj › Run workflow**, ako ne želiš da čekaš ponedjeljak.
 
 Ako korak *Preuzimanje za stranicu* javi da meteo.co.me nije dostupan, ZHMS sajt ne prima zahtjeve sa GitHub servera. Arhiva proračuna modela ipak radi, jer ne zavisi od ZHMS-a.
@@ -124,7 +124,11 @@ Susjedne stanice služe za obuku: metode se uče na svih 7 stanica zajedno, a pr
 
 - **Satne serije** dolaze iz `aws-graph.php`, za 12 dana unazad: temperatura, vlažnost, kiša, vjetar i sve ostale serije koje stanica daje.
 - **Posljednje očitavanje** dolazi iz `aws_m.php`: vrijeme, temperatura, kiša, vjetar, smjer i udar. Snima se svaki sat, jer ZHMS ne čuva niz udara.
-- **Vrijeme mjerenja.** ZHMS uz svaku vrijednost daje vrijeme. Sistem ga pomjera za −1 h, tako da ključ sata označava početak sata (vidi otvorena pitanja u odjeljku 10).
+- **Vrijeme mjerenja** (`zhms_sat.py`). Oznaka uz satnu vrijednost ZHMS-a je kraj sata u UTC+2, iako je izvor daje kao UTC. Stvarni kraj sata je zato 2 h prije oznake. Ključ sata u obradi je kraj sata po lokalnom vremenu, isto kao kiša kod Open-Meteo (zbir prethodnog sata).
+  - Utvrđeno je 23.12.2026. poređenjem sa SYNOP izvještajima. Za temperaturu je odstupanje najmanje baš pri pomaku od 2 h: 0,38 °C u Baru i 0,57 °C u Podgorici (standardna devijacija razlike), prema 1,06 i 1,55 °C pri 1 h. Zbirovi kiše daju isto. Pomak je isti u svim danima od 31.10.2026.
+  - Do tada je računat pomak od 1 h, pa su mjerenja kasnila sat prema modelima. Stari parovi su ispravljeni, svaki takav fajl ima polje `sat: 2`. Izvještaj br. 1 je računat prije ispravke.
+  - Sirova arhiva `arhiva/mjerenja` čuva oznake kako ih ZHMS daje.
+  - Pomak se provjerava uz svaku analizu na zadnjih 14 dana. Ako više nije 2 h, na primjer poslije prelaska na ljetnje vrijeme 28.3.2027, izvještaj to javlja.
 - **Dnevne vrijednosti** se računaju po lokalnom danu (Europe/Podgorica):
   - kiša: zbir 24 sata, samo ako postoje najmanje 23 sata;
   - najviša i najniža temperatura: iz najmanje 20 sati;
@@ -160,7 +164,7 @@ Susjedne stanice služe za obuku: metode se uče na svih 7 stanica zajedno, a pr
 **Prognoze iz prošlosti:**
 
 - **„Previous runs“ API** daje prognoze izdate 1–7 dana ranije, po satu, za Bar i stanice. Iz njih se prave parovi prognoza–mjerenje za metode 1–7 dana (`docs/data/pairs`, `rpairs`).
-- **„Single runs“ API** daje cijeli pojedinačni proračun po vremenu izdavanja. Sistem iz njega dopunjuje proračune od 00 i 12 UTC unazad, do 16 dana prije prvog mjerenja: ECMWF IFS od 14.3.2024, ostale modele od 2.4.2026 (`arhiviraj.py`).
+- **„Single runs“ API** daje cijeli pojedinačni proračun po vremenu izdavanja. Sistem iz njega dopunjuje proračune od 00 i 12 UTC, najviše do 16 dana prije prvog mjerenja u projektu, dakle od 15.10.2026 (`arhiviraj.py`).
 
 **Arhiva svakog proračuna** (`arhiviraj.py`):
 
@@ -411,7 +415,7 @@ Za obuku se koriste prognoze izdate 1 dan ranije, a za primjenu posljednji prora
 - prema satnim mjerenjima ZHMS, za lokalni dan 00–24 h;
 - prema SYNOP izvještajima stanice Bar, za klimatološki dan 06–06 UTC.
 
-SYNOP niz je mnogo duži (od 2024). Zato prvi daje kalibraciju i model za Bar, a ZHMS satna mjerenja ostaju za satne i 3-satne provjere. Ansambl prema SYNOP-u se provjerava za prvih 6 dana, dokle seže kiša po 3 sata u arhivi.
+Tako se svaki rezultat provjerava prema dva mjerenja iste stanice. ZHMS satna mjerenja služe i za satne i 3-satne provjere. Ansambl prema SYNOP-u se provjerava za prvih 6 dana, dokle seže kiša po 3 sata u arhivi.
 
 **Verifikacija.** Za svaki model, sredinu modela i ansambl 212, i za svaki dan unaprijed od 0 do 15, računaju se MAE i pomak za:
 
@@ -481,7 +485,8 @@ Za kišu se računaju i tačno, POD i FAR, a za ansambl još Brierov skor i CRPS
 
 ### 10. Ograničenja i otvorena pitanja
 
-- **Pomak vremena ZHMS-a za −1 h** je preuzet iz prve verzije sistema i nije potvrđen. Treba ga provjeriti sa ZHMS-om: da li vrijeme uz satnu vrijednost označava početak ili kraj sata. Open-Meteo daje kišu u satu $`t`$ kao zbir prethodnog sata. Ako se konvencije razlikuju, satni parovi kasne ili žure za sat, a dnevni zbirovi se razlikuju samo za sat na granici dana.
+- **Oznaka vremena ZHMS-a** je određena poređenjem sa SYNOP-om, ali samo za zimsko vrijeme. Da li se mijenja ljeti, treba potvrditi sa ZHMS-om ili kontrolom poslije 28.3.2027.
+- **Potpunost.** GitHub preskače dio zakazanih pokretanja, pa neki ansambli i očitavanja udara fale. Koliko ih fali, piše u izvještaju i u `docs/data/projekat.json` pod `potpunost`.
 - **Ciljna tačka je jedna stanica.** Greška u ocjeni modela zato je velika dok je dana malo, i poredak modela se može mijenjati iz sedmice u sedmicu. Poredak treba čitati zajedno sa brojem provjerenih dana, koji izvještaj uvijek navodi.
 - **Do pune godine sezonske razlike nisu u obuci.** Zimske greške modela ne važe nužno ljeti.
 - **Ansambl po članovima postoji samo od pokretanja arhive**, jer ga Open-Meteo ne čuva unazad. Proračuni od 06 i 18 UTC se takođe ne dopunjuju.
@@ -498,7 +503,8 @@ Za kišu se računaju i tačno, POD i FAR, a za ansambl još Brierov skor i CRPS
 skripte/refresh.js, preuzmi.py   preuzimanje u pregledniku na meteo.co.me (Playwright, Chromium)
 skripte/uzivo.js, uzivo.py       satna mjerenja, kontrola kvaliteta, stanje sada
 skripte/arhiviraj.py             arhiva svakog proračuna, ansambla, ZHMS WRF i teksta; dopuna iz Open-Meteo
-skripte/synop.py                 SYNOP preko OGIMET-a: preuzimanje, dopuna do 2024, dekodiranje, dan 06-06 UTC
+skripte/synop.py                 SYNOP preko OGIMET-a: preuzimanje, dekodiranje, dan 06-06 UTC
+skripte/zhms_sat.py              vrijeme uz mjerenja ZHMS-a: pravilo, ispravka starih parova, stalna kontrola
 skripte/analiza.py               verifikacija 0-15 dana, promjena prognoze, kalibracija, model za Bar
 skripte/izvjestaj.py             nedjeljni PDF
 skripte/spremi.py, statistika.py, learn.py, vjerovatnoca.py, skoro.py   stranica i metode 1-7 dana

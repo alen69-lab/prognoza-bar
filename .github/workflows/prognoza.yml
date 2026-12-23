@@ -63,7 +63,7 @@ jobs:
         run: python skripte/spremi.py
 
       # SYNOP ide prije arhive proračuna, da sažetak i početak dopune proračuna uzmu u obzir i SYNOP.
-      - name: SYNOP izvještaji (OGIMET), zadnja 3 dana i dopuna unazad do 2024
+      - name: SYNOP izvještaji (OGIMET), zadnja 3 dana
         if: always()
         timeout-minutes: 14
         env:

@@ -159,12 +159,13 @@ try {
   const b = (pos.glavna || []).find(r => r[0] === '02BAR010');
   if (b) Z.now = { t: b[3], T: r1(parseFloat(b[4])), RR: r1(parseFloat(b[5])), W: r0(parseFloat(b[6]) * 3.6), D: b[7] === '' ? null : Math.round(+b[7] * 11.25) % 360, G: b[8] === '' ? null : r0(parseFloat(b[8]) * 3.6) };
 } catch (e) { errs.push('zhms now: ' + e.message); }
+const ZSAT = 2 * 36e5; // oznaka ZHMS je kraj sata u UTC+2 (skripte/zhms_sat.py)
 const OBS = {};
 try {
   const gt = await TXT(`/Meteorologija/aws-graph.php?s=02BAR010&name=Bar&d=${ND}d`);
   const m = gt.match(/var DataAll\s*=\s*(\{[\s\S]*?\});\s*(var|function|\/\/)/);
   const A = Function('return ' + m[1])();
-  const put = (arr, k, f) => (arr || []).forEach(([ms, v]) => { const key = locKey(ms - 36e5); const x = (v === null || v === '') ? null : parseFloat(v); (OBS[key] = OBS[key] || {})[k] = (x == null || isNaN(x)) ? null : f(x); });
+  const put = (arr, k, f) => (arr || []).forEach(([ms, v]) => { const key = locKey(ms - ZSAT); const x = (v === null || v === '') ? null : parseFloat(v); (OBS[key] = OBS[key] || {})[k] = (x == null || isNaN(x)) ? null : f(x); });
   put(A.G1 && A.G1.T, 'T', r1); put(A.G1 && A.G1.H, 'RH', r0); put(A.G1 && A.G1.RR, 'P', r1); put(A.G2 && A.G2.BRV, 'W', x => r0(x * 3.6));
   const keys = Object.keys(OBS).sort();
   Z.obs = { time: keys, T: keys.map(k => OBS[k].T ?? null), RH: keys.map(k => OBS[k].RH ?? null), P: keys.map(k => OBS[k].P ?? null), W: keys.map(k => OBS[k].W ?? null) };
@@ -198,12 +199,13 @@ try {
   // archive pairs: per complete local day, hourly obs and each model's forecast issued 1, 2 and 3 days earlier
   Z.pairs = {};
   const cm = a => { let x = 0, y = 0, n = 0; a.forEach(d => { if (d != null) { x += Math.cos(d * Math.PI / 180); y += Math.sin(d * Math.PI / 180); n++; } }); return n ? Math.round(((Math.atan2(y, x) * 180 / Math.PI + 360) % 360) / 10) * 10 : null; };
-  const todayL = locKey(Date.now()).slice(0, 10);
+  const todayL = locKey(Date.now()).slice(0, 10), yestL = locKey(Date.now() - 864e5).slice(0, 10), rano = +locKey(Date.now()).slice(11, 13) < 6;
+  const cijel = (d, o) => d < yestL || !rano || o(d + 'T23:00') != null; // jučerašnji dan se upisuje kad stigne i njegov zadnji sat
   // archive days with at least 18 measured hours (ZHMS has short outages); daily rain sums later need 23 hours, gaps stay empty
   const pdays = [...new Set(Z.obs.time.map(t => t.slice(0, 10)))].filter(d => Z.obs.time.filter(t => t.startsWith(d) && OBS[t].P != null).length >= 18);
-  for (const d of pdays.filter(x => x < todayL)) {
+  for (const d of pdays.filter(x => x < todayL && cijel(x, k => (OBS[k] || {}).P))) {
     const hrs = [...Array(24)].map((_, x) => d + 'T' + String(x).padStart(2, '0') + ':00');
-    const rec = { d, obs: { T: hrs.map(k => (OBS[k] || {}).T ?? null), RH: hrs.map(k => (OBS[k] || {}).RH ?? null), P: hrs.map(k => (OBS[k] || {}).P ?? null), W: hrs.map(k => (OBS[k] || {}).W ?? null) }, Dm: hrs.map(t => { const i = idx[t]; return i == null ? null : cm(DET.map(m => (ph[`wind_direction_10m_previous_day1_${m}`] || [])[i])); }), f: {} };
+    const rec = { d, sat: 2, obs: { T: hrs.map(k => (OBS[k] || {}).T ?? null), RH: hrs.map(k => (OBS[k] || {}).RH ?? null), P: hrs.map(k => (OBS[k] || {}).P ?? null), W: hrs.map(k => (OBS[k] || {}).W ?? null) }, Dm: hrs.map(t => { const i = idx[t]; return i == null ? null : cm(DET.map(m => (ph[`wind_direction_10m_previous_day1_${m}`] || [])[i])); }), f: {} };
     for (const m of DET) {
       const pk = (k, f) => hrs.map(t => { const i = idx[t]; const v = i == null ? null : (ph[`${k}_${m}`] || [])[i]; return v == null ? null : f(v); });
       rec.f[m] = { T1: pk('temperature_2m_previous_day1', r1), P1: pk('precipitation_previous_day1', r1), W1: pk('wind_speed_10m_previous_day1', r0), RH1: pk('relative_humidity_2m_previous_day1', r0), T2: pk('temperature_2m_previous_day2', r1), P2: pk('precipitation_previous_day2', r1), T3: pk('temperature_2m_previous_day3', r1), P3: pk('precipitation_previous_day3', r1) };
@@ -225,7 +227,7 @@ for (const [c, n, la, lo] of NB) {
     const gt = await TXT(`/Meteorologija/aws-graph.php?s=${c}&name=${encodeURIComponent(n)}&d=${ND}d`);
     const mm2 = gt.match(/var DataAll\s*=\s*(\{[\s\S]*?\});\s*(var|function|\/\/)/);
     const A = Function('return ' + mm2[1])();
-    const o = {}; ((A.G1 && A.G1.RR) || []).forEach(([ms, v]) => { const x = (v === null || v === '') ? null : parseFloat(v); o[locKey(ms - 36e5)] = (x == null || isNaN(x)) ? null : r1(x); });
+    const o = {}; ((A.G1 && A.G1.RR) || []).forEach(([ms, v]) => { const x = (v === null || v === '') ? null : parseFloat(v); o[locKey(ms - ZSAT)] = (x == null || isNaN(x)) ? null : r1(x); });
     NOBS[c] = o;
     const ks = Object.keys(o).sort();
     const sl = hrs => r1(ks.slice(-hrs).reduce((a, k) => a + (o[k] || 0), 0));
@@ -239,17 +241,17 @@ try {
     const PVr = [1, 2, 3, 4, 5, 6, 7].map(k => 'precipitation_previous_day' + k);
     const rr = await J(`https://previous-runs-api.open-meteo.com/v1/forecast?latitude=${okNB.map(s => s[2]).join(',')}&longitude=${okNB.map(s => s[3]).join(',')}&timezone=${encodeURIComponent(TZ)}&hourly=${PVr.join(',')}&models=${DET.join(',')}&${PRW}`);
     const arr = Array.isArray(rr) ? rr : [rr];
-    const todayL2 = locKey(Date.now()).slice(0, 10);
+    const todayL2 = locKey(Date.now()).slice(0, 10), yestL2 = locKey(Date.now() - 864e5).slice(0, 10), rano2 = +locKey(Date.now()).slice(11, 13) < 6;
     Z.rpairs = {};
     arr.forEach((loc, si) => {
       const [c, n] = okNB[si], o = NOBS[c], ph = loc.hourly, idx = {};
       ph.time.forEach((t, i) => idx[t] = i);
-      const ds = [...new Set(Object.keys(o).map(k => k.slice(0, 10)))].filter(d => d < todayL2 && Object.keys(o).filter(k => k.startsWith(d) && o[k] != null).length >= 18);
+      const ds = [...new Set(Object.keys(o).map(k => k.slice(0, 10)))].filter(d => d < todayL2 && (d < yestL2 || !rano2 || o[d + 'T23:00'] != null) && Object.keys(o).filter(k => k.startsWith(d) && o[k] != null).length >= 18);
       for (const d of ds) {
         const hrs = [...Array(24)].map((_, x) => d + 'T' + String(x).padStart(2, '0') + ':00');
         const f = {};
         for (const m of DET) { const fm = {}; for (let L = 1; L <= 7; L++) { const a = hrs.map(t => { const i = idx[t]; const v = i == null ? null : (ph[`precipitation_previous_day${L}_${m}`] || [])[i]; return v == null ? null : v; }); if (a.filter(v => v != null).length < 23) continue; fm['P' + L] = [...Array(8)].map((_, b) => r1(a.slice(b * 3, b * 3 + 3).reduce((x, y) => x + (y || 0), 0))); } if (Object.keys(fm).length) f[m] = fm; }
-        (Z.rpairs[d] = Z.rpairs[d] || { d, st: {} }).st[c] = { n, obs: hrs.map(k => o[k] ?? null), f };
+        (Z.rpairs[d] = Z.rpairs[d] || { d, sat: 2, st: {} }).st[c] = { n, obs: hrs.map(k => o[k] ?? null), f };
       }
     });
   }

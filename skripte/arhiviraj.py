@@ -31,6 +31,8 @@ BUDGET = int(os.environ.get('PROGNOZA_NAKNADNO') or 150)
 # and then nothing is written). Unfinished runs continue next time.
 ROK_S = int(os.environ.get('PROGNOZA_ROK_S') or 900)
 T_START = time.time()
+POCETAK = datetime.date(2026, 10, 31)  # prvi dan mjerenja u projektu; stariji dani se ne dopunjuju (odluka 23.12.2026.)
+POCETAK_ANS = '2026-12-20T12'          # prvi run od kojeg se broji potpunost arhive
 NOW = datetime.datetime.now(UTC)
 
 LOC = [('bar', 'Bar', 42.1056, 19.0896), ('02VIRP20', 'Virpazar', 42.23941, 19.08301), ('02ULCN10', 'Ulcinj', 41.9166, 19.25293),
@@ -319,7 +321,7 @@ def archive_start():
         m = jload(f)
         if m and m.get('prvi'):
             days.append(m['prvi'][:10])
-    return datetime.date.fromisoformat(min(days)) if days else NOW.date()
+    return max(POCETAK, datetime.date.fromisoformat(min(days))) if days else NOW.date()
 
 
 def fetch_single(m, R):
@@ -428,6 +430,38 @@ def from_zhms(state):
     return ', '.join(notes) or 'bez promjena'
 
 
+def potpunost():
+    """How complete the archive is since it started: 00/12 UTC runs per model and per ensemble, hours per ZHMS station."""
+    a = datetime.datetime.fromisoformat(POCETAK_ANS + ':00+00:00')
+    kraj = NOW - datetime.timedelta(hours=14)  # newer runs may still arrive
+    want = []
+    while a <= kraj:
+        want.append(a.strftime('%Y-%m-%dT%H'))
+        a += datetime.timedelta(hours=12)
+    out = {'od': POCETAK_ANS + ' UTC', 'ocekivano': len(want), 'ansambl': {}, 'modeli': {}, 'mjerenja': {}, 'udari_sati': {}}
+    for m in ENS:
+        fali = [R for R in want if not os.path.exists(path_run('ansambl', m, R))]
+        out['ansambl'][m] = {'ima': len(want) - len(fali), 'fali': fali[-60:]}
+    for m in DET:
+        out['modeli'][m] = {'ima': sum(os.path.exists(path_run('runovi', m, R)) for R in want)}
+    for c in sorted(os.listdir(os.path.join(ARH, 'mjerenja'))) if os.path.isdir(os.path.join(ARH, 'mjerenja')) else []:
+        T, od = {}, None
+        for f in glob.glob(os.path.join(ARH, 'mjerenja', c, '*.json')):
+            j = jload(f) or {}
+            t0 = datetime.datetime.fromisoformat(j['t0'].replace('Z', '+00:00'))
+            for i, v in enumerate((j.get('serije') or {}).get('G1.RR') or []):
+                if v is not None:
+                    T[t0 + datetime.timedelta(hours=i)] = 1
+        if T:
+            n = int((max(T) - min(T)).total_seconds() // 3600) + 1
+            out['mjerenja'][c] = {'ima': len(T), 'ocekivano': n}
+    g = 0
+    for f in glob.glob(os.path.join(ARH, 'zivo', '*', '*.json')):
+        g += len({k[:13] for k in ((jload(f) or {}).get('st') or {}).get('02BAR010', {})})
+    out['udari_sati'] = {'ima': g, 'ocekivano': int((NOW - datetime.datetime(2026, 12, 20, 21, tzinfo=UTC)).total_seconds() // 3600)}
+    return out
+
+
 def summary(state, log):
     runs = {}
     for f in glob.glob(os.path.join(ARH, 'runovi', '*', '*', '*.json.gz')):
@@ -459,7 +493,7 @@ def summary(state, log):
     rep = jload(os.path.join(os.path.dirname(DATA), 'izvjestaji', 'index.json')) or []
     jdump({'updated': NOW.isoformat(timespec='minutes'), 'start': state.get('start'), 'runovi': runs, 'ansambl': ens, 'mjerenja': obs,
            'naknadno': state.get('naknadno'), 'nedostaje': {m: len(v) for m, v in (state.get('nedostaje') or {}).items()},
-           'synop': syn, 'mb': round(size / 1e6, 1), 'izvjestaji': rep[:12], 'zadnje': log}, os.path.join(DATA, 'projekat.json'))
+           'synop': syn, 'potpunost': potpunost(), 'mb': round(size / 1e6, 1), 'izvjestaji': rep[:12], 'zadnje': log}, os.path.join(DATA, 'projekat.json'))
 
 
 def main():
@@ -467,6 +501,12 @@ def main():
     state = jload(sp) or {}
     if '--sazetak' in sys.argv:  # only refresh docs/data/projekat.json (weekly report)
         summary(state, (jload(os.path.join(DATA, 'projekat.json')) or {}).get('zadnje'))
+        return
+    if '--uzivo' in sys.argv:  # hourly job: only runs not archived yet; the state file and the summary belong to the full run
+        try:
+            print(json.dumps(capture_live(state), ensure_ascii=False))
+        except RateLimited as e:
+            print('Open-Meteo traži pauzu:', e)
         return
     state.setdefault('start', NOW.date().isoformat())
     log = {'vrijeme': NOW.isoformat(timespec='minutes')}

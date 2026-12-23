@@ -296,6 +296,25 @@ def main():
         obs_rows.append([LOCN.get(c, c), str(o.get('sati')), (o.get('od') or '')[:10], (o.get('do') or '')[:16].replace('T', ' '), str(o.get('qc'))])
     t_obs = table(['Stanica', 'Sati u arhivi', 'Od', 'Do (UTC)', 'Označeno kontrolom'], obs_rows) if obs_rows else '<p>Satna arhiva mjerenja još nije počela.</p>'
     nk = PJ.get('naknadno') or {}
+    PT, pt_html = PJ.get('potpunost') or {}, ''
+    if PT.get('ocekivano'):
+        W, pc = PT['ocekivano'], lambda i, n: f'{i} od {n} ({nf(math.floor(1000 * i / n) / 10, 1) if n > 100 else round(100 * i / n)}%)' if n else '–'
+        rw = [['Ansambl ' + ENSN.get(m, m), pc(v['ima'], W)] for m, v in PT['ansambl'].items()]
+        md = [v['ima'] for v in PT['modeli'].values()]
+        rw.append(['Modeli, svih 10 zajedno', pc(sum(md), W * len(md))])
+        ms_ = list(PT['mjerenja'].values())
+        rw.append(['Satna mjerenja ZHMS, svih 7 stanica', pc(sum(v['ima'] for v in ms_), sum(v['ocekivano'] for v in ms_))])
+        u = PT.get('udari_sati') or {}
+        rw.append(['Očitavanja udara vjetra u Baru, po satu', pc(min(u.get('ima', 0), u.get('ocekivano', 0)), u.get('ocekivano', 0))])
+        pt_html = (f'<h3>Potpunost arhive</h3><p>Koliko je od proračuna od 00 i 12 UTC sačuvano od 20.12.2026. u 12 UTC do danas. '
+                   'Modeli se mogu dopuniti kasnije, a ansambli i udari ne mogu.</p>' + table(['Šta', 'Sačuvano'], rw))
+    SZ = A.get('sat_zhms') or {}
+    sz = ', '.join(f"{ {'13461': 'Bar', '13463': 'Podgorica'}.get(k, k)} {v['pomak']} h" for k, v in (SZ.get('stanice') or {}).items())
+    if SZ.get('ok') is False:
+        pt_html += (f'<div class="box"><b>Upozorenje: vrijeme uz mjerenja ZHMS-a se promijenilo.</b> Očekivani pomak je {SZ["ocekivano"]} h, '
+                    f'a zadnjih {SZ["dana"]} dana pokazuje: {esc(sz)}. Dok se to ne ispravi, satne provjere nisu pouzdane.</div>')
+    elif sz:
+        pt_html += f'<p class="muted">Kontrola sata: oznake ZHMS-a su i dalje {SZ["ocekivano"]} h ispred stvarnog vremena u UTC, prema SYNOP-u ({esc(sz)}). To je uračunato.</p>'
     nd = PJ.get('nedostaje') or {}
 
     # --- section: accuracy by lead
@@ -385,6 +404,7 @@ img{{width:100%;break-inside:avoid;page-break-inside:avoid;margin:4px 0;display:
 <p>Ansambl, broj arhiviranih proračuna: {esc(ens_line)}.</p>
 {t_obs}
 <p class="muted">Kontrola kvaliteta ne briše vrijednosti, samo ih označava (van opsega, skok veći od 8 °C za sat, ista temperatura 12 h). Označene vrijednosti se ne koriste u provjeri. Ukupno označeno: {M.get('qc_oznaceno', 0)}.</p>
+{pt_html}
 
 <h2>3. Tačnost po danu unaprijed</h2>
 <p>Svaki model je upoređen sa mjerenjem stanice ZHMS Bar za svaki dan unaprijed, od istog dana do 15 dana ranije. Uzet je proračun od 00 UTC izdat toliko dana prije. U boji je pet modela koji su, u odnosu na sredinu svih modela na istim danima unaprijed, bili najbolji. Ostali su sivi, a crtkana linija je sredina svih modela. Modeli visoke rezolucije (ICON-2I, HARMONIE, ICON-EU, ARPEGE) idu samo 2–5 dana unaprijed.</p>
