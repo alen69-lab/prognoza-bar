@@ -78,7 +78,17 @@ git push -u origin main
 
 *Settings › Pages › Build and deployment*: Source **Deploy from a branch**, Branch **main**, folder **/docs** › *Save*.
 
-### 4. Prva pokretanja
+### 4. Pokretač na svaki sat
+
+GitHub zakazana pokretanja (cron) kasne ili ih preskače, a ansambl i udari vjetra koji se propuste ne mogu se skinuti naknadno. Zato posao **Pokretač** (`sat.yml`) sam zakazuje svoj sljedeći krug i pokreće ostale:
+
+1. **Settings › Environments › New environment**, ime `svaki-sat`.
+2. Uključi **Wait timer**, upiši `55`, pa **Save protection rules**.
+3. **Actions › Pokretač › Run workflow**.
+
+Krug čeka 55 minuta i to ne zauzima server. Zatim pokreće mjerenja, svaka 3 sata proračun, a ponedjeljkom izvještaj. Ako Wait timer nije podešen, krug završi greškom i ne zakazuje sljedeći. Ako lanac stane, ponovo ga pokreću satni posao i proračun. Cron ostaje kao rezerva.
+
+### 5. Prva pokretanja
 
 U kartici *Actions*, redom:
 
@@ -504,6 +514,7 @@ skripte/refresh.js, preuzmi.py   preuzimanje u pregledniku na meteo.co.me (Playw
 skripte/uzivo.js, uzivo.py       satna mjerenja, kontrola kvaliteta, stanje sada
 skripte/arhiviraj.py             arhiva svakog proračuna, ansambla, ZHMS WRF i teksta; dopuna iz Open-Meteo
 skripte/synop.py                 SYNOP preko OGIMET-a: preuzimanje, dekodiranje, dan 06-06 UTC
+skripte/pokretac.py              Pokretač: sam zakazuje sljedeći krug i pokreće poslove na redu
 skripte/zhms_sat.py              vrijeme uz mjerenja ZHMS-a: pravilo, ispravka starih parova, stalna kontrola
 skripte/analiza.py               verifikacija 0-15 dana, promjena prognoze, kalibracija, model za Bar
 skripte/izvjestaj.py             nedjeljni PDF

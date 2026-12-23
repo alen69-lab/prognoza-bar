@@ -1,0 +1,29 @@
+name: Pokretač
+
+# Zamjena za nepouzdani cron. Svaki krug čeka 55 min na okruženju "svaki-sat" (čekanje ne zauzima server), pa zakaže
+# sljedeći krug i pokrene mjerenja, svaka 3 sata proračun, a ponedjeljkom izvještaj. Ako lanac stane, ponovo ga pokreću
+# satni posao i proračun. Gašenje: otkaži krug koji čeka i isključi ovaj posao (Actions > Pokretač > ... > Disable workflow).
+# Podešavanje, jednom: Settings > Environments > New environment > svaki-sat > Wait timer 55 > Save protection rules.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  krug:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: svaki-sat
+      deployment: false
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Sljedeći krug i poslovi na redu
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 skripte/pokretac.py pokreni

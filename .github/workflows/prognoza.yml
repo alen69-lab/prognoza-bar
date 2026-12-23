@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: write
+  actions: write   # čuvar pokreće Pokretač ako je stao
 
 concurrency:
   group: prognoza-bar
@@ -92,3 +93,10 @@ jobs:
         if: always()
         timeout-minutes: 5
         run: bash skripte/upis.sh "Proračun" docs/data arhiva cache
+
+      - name: Čuvar Pokretača
+        if: always()
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 skripte/pokretac.py cuvar

@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: write
+  actions: write   # čuvar pokreće Pokretač ako je stao
 
 concurrency:
   group: zhms-uzivo
@@ -60,3 +61,10 @@ jobs:
       - name: Upis u repozitorijum
         if: always()
         run: bash skripte/upis.sh "Mjerenja" arhiva/runovi arhiva/ansambl arhiva/zivo arhiva/mjerenja arhiva/_stanje_mjerenja.json docs/data/now.json
+
+      - name: Čuvar Pokretača
+        if: always()
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 skripte/pokretac.py cuvar
