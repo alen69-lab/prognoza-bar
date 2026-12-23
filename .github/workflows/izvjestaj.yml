@@ -23,7 +23,11 @@ jobs:
       PROGNOZA_DATA: docs/data
       TZ: Europe/Podgorica
     steps:
+      # Najnovije stanje grane, a ne ono iz trenutka zakazivanja: posao zna da čeka u redu dok drugi posao upisuje,
+      # a "Re-run jobs" bi inače uzeo stari commit.
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.ref_name }}
 
       - uses: actions/setup-python@v6
         with:
