@@ -3,18 +3,9 @@
  "prazno": [],
  "raspon": 20,
  "zadnje": {
-  "vrijeme": "2026-12-23T20:00+00:00",
-  "dana": 60,
-  "sekunde_po_upitu": [
-   27,
-   25,
-   17,
-   18,
-   25,
-   18,
-   22,
-   20
-  ],
+  "vrijeme": "2026-12-23T23:00+00:00",
+  "dana": 0,
+  "sekunde_po_upitu": [],
   "greske": []
  }
 }
