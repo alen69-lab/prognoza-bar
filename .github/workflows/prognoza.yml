@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     # Svaki korak ima svoje vremensko ograničenje, a dugi poslovi i unutrašnje (15 min za dopunu starih proračuna),
     # da posao uvijek stigne do upisa. Kad ga GitHub prekine na ukupnom ograničenju, ništa se ne upiše.
-    timeout-minutes: 75
+    timeout-minutes: 90
     env:
       PROGNOZA_OUT: izlaz
       PROGNOZA_DATA: docs/data

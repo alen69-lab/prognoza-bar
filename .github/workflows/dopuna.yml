@@ -30,7 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     # Unutrašnja ograničenja (SYNOP 30 min, stari proračuni 60 min) i ograničenja koraka čuvaju vrijeme za upis.
     # Ako posao stane na ukupnom ograničenju, ništa se ne upiše; nastavak ide u sljedećem pokretanju.
-    timeout-minutes: 150
+    timeout-minutes: 170
     env:
       PROGNOZA_OUT: izlaz
       PROGNOZA_DATA: docs/data
