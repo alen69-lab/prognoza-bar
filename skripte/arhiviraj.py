@@ -17,7 +17,7 @@ Dopuna: proračuni od 00 i 12 UTC za dane prije početka arhive dopunjuju se iz 
 Početak dopune je 16 dana prije najstarijeg mjerenja u arhivi (ZHMS ili SYNOP).
 Isti run se nikad ne preuzima dvaput. Na kraju se piše docs/data/projekat.json za stranicu.
 """
-import datetime, glob, gzip, importlib.util, json, math, os, sys, time, urllib.error, urllib.parse, urllib.request
+import concurrent.futures, datetime, glob, gzip, importlib.util, json, math, os, sys, time, urllib.error, urllib.parse, urllib.request
 from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo('Europe/Podgorica')
@@ -316,14 +316,30 @@ def archive_start():
     return datetime.date.fromisoformat(min(days)) if days else NOW.date()
 
 
+def fetch_single(m, R):
+    """One archived run from the single-runs API: ('ok', record) or ('nema', None). RateLimited and network errors propagate."""
+    run = R[:10] + f'T{R[11:13]}:00'
+    bar = GET(q('https://single-runs-api.open-meteo.com/v1/forecast', latitude=LOC[0][2], longitude=LOC[0][3], hourly=','.join(VB),
+                models=m, run=run, timezone='GMT', forecast_days=16))
+    if isinstance(bar, dict) and bar.get('error'):
+        return 'nema', None
+    st = GET(q('https://single-runs-api.open-meteo.com/v1/forecast', latitude=','.join(str(l[2]) for l in LOC[1:]),
+               longitude=','.join(str(l[3]) for l in LOC[1:]), hourly=','.join(VSB), models=m, run=run, timezone='GMT', forecast_days=16))
+    locs = {'bar': bar.get('hourly'), **(split_locs(st, [l[0] for l in LOC[1:]]) if not (isinstance(st, dict) and st.get('error')) else {})}
+    rec = det_record(m, R, locs, 'open-meteo-arhiva')
+    return ('ok', rec) if rec else ('nema', None)
+
+
 def backfill(state, budget):
+    """Archived 00/12 UTC runs, newest first, a few requests in parallel (PROGNOZA_PARALELNO, default 4).
+    Stops at the budget, at the time limit ROK_S, on HTTP 429 or on a network error; the rest continues next time."""
     if budget <= 0:
         return [], 'isključeno'
     miss = state.setdefault('nedostaje', {})
     start = archive_start() - datetime.timedelta(days=16)
     items = []
     d = NOW.date() - datetime.timedelta(days=1)
-    while d >= start and len(items) < budget * 4:
+    while d >= start:
         for hh in (12, 0):
             R = f'{d.isoformat()}T{hh:02d}'
             for m in DET:
@@ -331,33 +347,47 @@ def backfill(state, budget):
                     continue
                 items.append((m, R))
         d -= datetime.timedelta(days=1)
-    done, failed = [], 0
+    workers = max(1, int(os.environ.get('PROGNOZA_PARALELNO') or 4))
+    done, failed, stop = [], 0, None
     t0 = time.time()
-    for m, R in items[:budget]:
-        if time.time() - t0 > ROK_S:
-            left = len(items) - len(done) - failed
-            return done, f'zaustavljeno poslije {ROK_S // 60} min (ograničenje vremena), preostalo još oko {left} runova'
-        run = R[:10] + f'T{R[11:13]}:00'
-        try:
-            bar = GET(q('https://single-runs-api.open-meteo.com/v1/forecast', latitude=LOC[0][2], longitude=LOC[0][3], hourly=','.join(VB),
-                        models=m, run=run, timezone='GMT', forecast_days=16))
-            if isinstance(bar, dict) and bar.get('error'):
-                miss.setdefault(m, []).append(R); failed += 1
-                continue
-            st = GET(q('https://single-runs-api.open-meteo.com/v1/forecast', latitude=','.join(str(l[2]) for l in LOC[1:]),
-                       longitude=','.join(str(l[3]) for l in LOC[1:]), hourly=','.join(VSB), models=m, run=run, timezone='GMT', forecast_days=16))
-            locs = {'bar': bar.get('hourly'), **(split_locs(st, [l[0] for l in LOC[1:]]) if not (isinstance(st, dict) and st.get('error')) else {})}
-            rec = det_record(m, R, locs, 'open-meteo-arhiva')
-            if rec:
-                save_gz(rec, path_run('runovi', m, R)); done.append(f'{m} {R}')
-            else:
-                miss.setdefault(m, []).append(R); failed += 1
-        except RateLimited:
-            return done, 'Open-Meteo traži pauzu (429); nastavak u sljedećem pokretanju'
-        except Exception as e:
-            return done, f'prekinuto: {e}'
+    queue = iter(items[:budget])
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
+        running = {}
+
+        def submit():
+            if stop or time.time() - t0 > ROK_S:
+                return False
+            nxt = next(queue, None)
+            if nxt is None:
+                return False
+            running[ex.submit(fetch_single, *nxt)] = nxt
+            return True
+
+        for _ in range(workers):
+            submit()
+        while running:
+            fin, _ = concurrent.futures.wait(running, return_when=concurrent.futures.FIRST_COMPLETED)
+            for f in fin:
+                m, R = running.pop(f)
+                try:
+                    kind, rec = f.result()
+                    if kind == 'ok':
+                        save_gz(rec, path_run('runovi', m, R)); done.append(f'{m} {R}')
+                    else:
+                        miss.setdefault(m, []).append(R); failed += 1
+                except RateLimited:
+                    stop = stop or 'Open-Meteo traži pauzu (429); nastavak u sljedećem pokretanju'
+                except Exception as e:
+                    stop = stop or f'prekinuto: {e}'
+                submit()
     left = max(0, len(items) - len(done) - failed)
-    return done, (f'preostalo još oko {left} runova' if left else 'dopuna završena do početka arhive') + (f'; {failed} ne postoji u arhivi Open-Meteo' if failed else '')
+    if stop:
+        note = f'{stop}; preostalo još oko {left} runova'
+    elif left and time.time() - t0 > ROK_S:
+        note = f'zaustavljeno poslije {ROK_S // 60} min (ograničenje vremena), preostalo još oko {left} runova'
+    else:
+        note = f'preostalo još oko {left} runova' if left else 'dopuna završena do početka arhive'
+    return done, note + (f'; {failed} ne postoji u arhivi Open-Meteo' if failed else '')
 
 
 def from_zhms(state):

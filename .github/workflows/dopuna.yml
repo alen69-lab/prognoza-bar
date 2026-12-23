@@ -28,7 +28,7 @@ concurrency:
 jobs:
   dopuna:
     runs-on: ubuntu-latest
-    # Unutrašnja ograničenja (SYNOP 20 min, stari proračuni 60 min) i ograničenja koraka čuvaju vrijeme za upis.
+    # Unutrašnja ograničenja (SYNOP 30 min, stari proračuni 60 min) i ograničenja koraka čuvaju vrijeme za upis.
     # Ako posao stane na ukupnom ograničenju, ništa se ne upiše; nastavak ide u sljedećem pokretanju.
     timeout-minutes: 150
     env:
@@ -65,10 +65,10 @@ jobs:
 
       - name: SYNOP izvještaji (OGIMET), zadnja 3 dana i dopuna unazad do 2024
         if: always()
-        timeout-minutes: 25
+        timeout-minutes: 35
         env:
           PROGNOZA_SYNOP_DANA: '1200'
-          PROGNOZA_SYNOP_ROK_S: '1200'
+          PROGNOZA_SYNOP_ROK_S: '1800'
         run: python skripte/synop.py
 
       - name: Dopuna proračuna modela
