@@ -120,15 +120,20 @@ def ens_chart(src=None):
     S = ((src.get('ver_ansambl') or {}).get('ansambl_stari') or {}).get('P') or {}
     if not E and not S:
         return None
-    fig, ax = plt.subplots(figsize=(7.2, 2.6))
-    for i, (src, lab) in enumerate(((E, 'Ansambl 212, arhiva po članovima'), (S, 'Ansambl 212, stari snimci (od 6.11.)'))):
-        xs = [(L, v['brier']) for L, v in L_items(src) if v.get('brier') is not None and v['n'] >= 5]
+    lines = []
+    for i, (part, lab) in enumerate(((E, 'Ansambl 212, arhiva po članovima'), (S, 'Ansambl 212, stari snimci (od 6.11.)'))):
+        xs = [(L, v['brier']) for L, v in L_items(part) if v.get('brier') is not None and v['n'] >= 5]
         if xs:
-            ax.plot(*zip(*xs), color=PAL[i], lw=2, marker='o', ms=3.5, label=lab)
+            lines.append((xs, PAL[i], 'o', lab))
     cal = src.get('kalibracija', {}).get('P') or {}
     xs = [(int(L), v['brier_model_bar']) for L, v in cal.items() if v.get('brier_model_bar') is not None and v.get('cv_n', 0) >= 10]
     if xs:
-        ax.plot(*zip(*sorted(xs)), color=PAL[2], lw=2, marker='s', ms=3.5, label='Model za Bar, statistički (provjera)')
+        lines.append((sorted(xs), PAL[2], 's', 'Model za Bar, statistički (provjera)'))
+    if not lines:  # nothing with enough days yet: no empty chart
+        return None
+    fig, ax = plt.subplots(figsize=(7.2, 2.6))
+    for xs, col, mk, lab in lines:
+        ax.plot(*zip(*xs), color=col, lw=2, marker=mk, ms=3.5, label=lab)
     ax.set_xlabel('dana unaprijed')
     ax.set_ylabel('Brierov skor, kiša ≥1 mm')
     ax.set_xticks(range(0, 16))
@@ -260,12 +265,16 @@ def main():
 
     # --- section: the week in measurements
     obs = A.get('obs_sedmica') or {}
-    rows = []
+    so = (A.get('synop') or {}).get('obs_sedmica') or {}
+    rows, gx_syn = [], False
     for d in week:
-        o = (obs.get('bar') or {}).get(d) or {}
+        o = dict((obs.get('bar') or {}).get(d) or {})
+        if o.get('GX') is None and (so.get(d) or {}).get('GX') is not None:  # gusts: SYNOP when the hourly ZHMS readings are missing
+            o['GX'], gx_syn = f"{so[d]['GX']:.0f}*", True
         rain_st = ' · '.join(f'{LOCN[c][:3]} {nf((obs.get(c) or {}).get(d, {}).get("P") if (obs.get(c) or {}).get(d) else None, 1)}'
                              for c in ('02BUDV20', '02ULCN10', '02VIRP20', '02CTNJ10'))
-        rows.append([dlab(d), nf(o.get('P'), 1), nf(o.get('TX'), 1), nf(o.get('TN'), 1), nf(o.get('RH'), 0), nf(o.get('W'), 0), nf(o.get('GX'), 0), rain_st])
+        rows.append([dlab(d), nf(o.get('P'), 1), nf(o.get('TX'), 1), nf(o.get('TN'), 1), nf(o.get('RH'), 0), nf(o.get('W'), 0),
+                     o['GX'] if isinstance(o.get('GX'), str) else nf(o.get('GX'), 0), rain_st])
     t_week = table(['Dan', 'Kiša mm', 'Max °C', 'Min °C', 'Vlažnost %', 'Vjetar km/h', 'Udar km/h', 'Kiša na stanicama, mm (Budva, Ulcinj, Virpazar, Cetinje)'], rows)
     tot = [(obs.get('bar') or {}).get(d, {}).get('P') for d in week]
     tot = [x for x in tot if x is not None]
@@ -328,10 +337,12 @@ def main():
     obs_days = max(M.get('bar_dana') or 0, S.get('dana') or 0)
     fc_days = max(A.get('dana_s_prognozom') or 0, S.get('dana_s_prognozom') or 0)
     prog = lambda have, need: f'{have} dana, uslov ispunjen' if have >= need else f'{have} od {need} dana'
+    gx_note = ('<p class="muted">* Udar iz SYNOP izvještaja stanice Bar (najjači od 06 do 06 UTC), jer trenutna očitavanja ZHMS '
+               'za taj dan nisu sačuvana.</p>') if gx_syn else ''
     phases = [('Faza 1 · prikupljanje i verifikacija', 'traje od početka', min(1, day_no / PLAN_DAYS), f'dan {day_no} od {PLAN_DAYS}'),
               ('Faza 2 · kalibracija po danu unaprijed', 'uslov: 30 dana s prognozom i mjerenjem', min(1, fc_days / 30), prog(fc_days, 30)),
               ('Faza 3 · model za Bar, mašinsko učenje', f'uslov: {ML.get("potrebno", 120)} dana', min(1, (ML.get('dana') or 0) / (ML.get('potrebno') or 120)), prog(ML.get('dana') or 0, ML.get('potrebno') or 120)),
-              ('Cilj · godina dana, sva godišnja doba', '365 dana mjerenja', min(1, obs_days / 365), prog(obs_days, 365))]
+              ('Cilj · godina dana, sva godišnja doba', '365 dana s prognozom i mjerenjem', min(1, fc_days / 365), prog(fc_days, 365))]
     ph_html = ''.join(f'<div class="ph"><div class="ph-t"><b>{esc(a)}</b><span>{esc(c)}</span></div><div class="bar"><span style="width:{round(100 * p)}%"></span></div><small>{esc(b)}</small></div>' for a, b, p, c in phases)
 
     img = lambda src, alt: f'<img src="{src}" alt="{esc(alt)}">' if src else '<p class="muted">Grafikon će se pojaviti kad bude dovoljno podataka.</p>'
@@ -366,6 +377,7 @@ img{{width:100%;break-inside:avoid;page-break-inside:avoid;margin:4px 0;display:
 <h2>1. Sedmica u mjerenjima</h2>
 <p>{esc(wsum)}</p>
 {t_week}
+{gx_note}
 
 <h2>2. Prikupljanje podataka</h2>
 <p>Svaki proračun svakog modela čuva se jednom, za Bar i 6 stanica, po satu prva 3 dana i u blokovima od 3 h do 15–16 dana. Ansambl se čuva po članovima, proračuni od 00 i 12 UTC. Stari proračuni od 00 i 12 UTC dopunjuju se iz arhive Open-Meteo: {esc(nk.get('stanje') or 'nema podataka')}{'; ne postoji u arhivi: ' + esc(', '.join(f'{NAMES.get(m, m)} {n}' for m, n in nd.items())) if nd else ''}.</p>

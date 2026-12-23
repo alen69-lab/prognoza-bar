@@ -64,6 +64,7 @@ jobs:
         timeout-minutes: 14
         env:
           PROGNOZA_SYNOP_ROK_S: '600'
+          PROGNOZA_SYNOP_DANA: '200'
         run: python skripte/synop.py
 
       - name: Arhiva proračuna svih modela i dopuna starih

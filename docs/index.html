@@ -833,7 +833,7 @@ function renderProj(){
   const start=new Date(Date.UTC(2026,9,31)),day=Math.floor((nowW()-start.getTime())/864e5);
   $('projKpi').innerHTML=[[obs||'–','dana mjerenja u Baru (ZHMS i SYNOP)'],[nR,'runova modela u arhivi'],[nE,'runova ansambla po članovima'],[nf(PROJ.mb,0)+' MB','veličina arhive']].map(([a,b])=>`<div><b>${a}</b><span>${b}</span></div>`).join('');
   const ph=(t,have,need,lab)=>`<div class="phase"><div class="t"><b>${t}</b><span>${have>=need?`${have} dana, uslov ispunjen`:`${have} od ${need} ${lab}`}</span></div><div class="b"><i style="width:${Math.min(100,Math.round(100*have/need))}%"></i></div></div>`;
-  $('projPhases').innerHTML=ph('Prikupljanje i verifikacija',day,365,'dana')+ph('Kalibracija po danu unaprijed',fc,30,'dana s prognozom i mjerenjem')+ph('Model za Bar, mašinsko učenje',ml.dana||0,ml.potrebno||120,'dana')+ph('Godina dana mjerenja',obs,365,'dana');
+  $('projPhases').innerHTML=ph('Prikupljanje i verifikacija',day,365,'dana')+ph('Kalibracija po danu unaprijed',fc,30,'dana s prognozom i mjerenjem')+ph('Model za Bar, mašinsko učenje',ml.dana||0,ml.potrebno||120,'dana')+ph('Godina dana, sva godišnja doba',fc,365,'dana s prognozom i mjerenjem');
   const G=(useS?SY.grupe:(ANAL&&ANAL.grupe))||{},MNl={ecmwf_ifs:'ECMWF IFS',ecmwf_aifs025_single:'ECMWF AIFS',icon_eu:'ICON-EU',icon_global:'ICON global',italia_meteo_arpae_icon_2i:'ICON-2I',dmi_harmonie_arome_europe:'HARMONIE',meteofrance_arpege_europe:'ARPEGE',ukmo_global_deterministic_10km:'UKMO',gfs_global:'GFS',gem_global:'GEM'};
   const grs=['0–2','3–6','7–10','11–15'];
   const cell=(v,k,u,d)=>{const r=(G[v]||{})[k];return r&&r.najbolji?`<td>${MNl[r.najbolji]||r.najbolji}<br><small>${nf(r.mae_najbolji,d)} ${u}</small></td>`:'<td>·</td>';};
