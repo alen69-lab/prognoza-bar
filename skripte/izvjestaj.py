@@ -253,6 +253,155 @@ def table(head, rows, cls=''):
     return f'<table class="{cls}"><thead><tr>{h}</tr></thead><tbody>{b}</tbody></table>'
 
 
+def pl(n, one, few, many):
+    """1 dan, 2 dana, 5 dana."""
+    a, b = n % 10, n % 100
+    return f"{n} {one if a == 1 and b != 11 else few if 2 <= a <= 4 and not 12 <= b <= 14 else many}"
+
+
+def zakljucak(week, idx, fc_days):
+    """Conclusion written only from this report's numbers. Returns (html, key figures kept for the next report)."""
+    N = lambda m: NAMES.get(m, m)
+    EV, out, key = A.get('promjena') or {}, [], {}
+    g, gS = A.get('grupe') or {}, (A.get('synop') or {}).get('grupe') or {}
+    prev = next((x for x in idx if x.get('kljucno') and x.get('do') and week and x['do'] < week[0]), None)
+    pk = (prev or {}).get('kljucno') or {}
+    med = lambda v: sorted(v)[len(v) // 2] if len(v) % 2 else (sorted(v)[len(v) // 2 - 1] + sorted(v)[len(v) // 2]) / 2
+
+    # 1. how the forecasts did this week, one day ahead
+    obs = {d: ((EV.get(d) or {}).get('obs') or {}).get('P') for d in week}
+    days = [d for d in week if obs.get(d) is not None]
+    fc = lambda d, L: {m: r[str(L)]['P'] for m, r in ((EV.get(d) or {}).get('modeli') or {}).items() if (r.get(str(L)) or {}).get('P') is not None}
+    hit, bad, err = 0, [], {}
+    for d in days:
+        f = fc(d, 1)
+        if len(f) < 3:
+            continue
+        wet = sum(v >= 1 for v in f.values()) * 2 > len(f)
+        if wet == (obs[d] >= 1):
+            hit += 1
+        else:
+            bad.append((d, wet))
+        for m, v in f.items():
+            err.setdefault(m, []).append(abs(v - obs[d]))
+    n = hit + len(bad)
+    if n:
+        t = f'Dan ranije je većina modela tačno rekla hoće li pasti bar 1 mm u {hit} od {n} dana.'
+        if bad:
+            t += ' Pogrešno: ' + ', '.join(f'{dlab(d)} ({"najavljena kiša, a palo je " + nf(obs[d], 1) + " mm" if w else "najavljeno suvo, a palo je " + nf(obs[d], 1) + " mm"})' for d, w in bad) + '.'
+        full = {m: sum(v) / len(v) for m, v in err.items() if len(v) == n}
+        if full and max(obs[d] for d in days) >= 1:
+            b = min(full, key=full.get)
+            t += f' Količinu je najbolje pogodio {N(b)}, sa prosječnom greškom {nf(full[b], 1)} mm na dan.'
+        out.append(('Ova sedmica', t))
+    if days and max(obs[d] for d in days) >= 5:
+        d = max(days, key=lambda x: obs[x])
+        early = 0
+        for L in range(1, 16):
+            f = fc(d, L)
+            if len(f) < 3 or sum(v >= 1 for v in f.values()) * 2 <= len(f):
+                break
+            early = L
+        f1 = list(fc(d, 1).values())
+        t = f'Najviše kiše je palo {dlab(d)}: {nf(obs[d], 1)} mm.'
+        t += f' Većina modela je kišu za taj dan najavljivala bez prekida od {early} dana ranije.' if early else ' Dan ranije je većina modela nije najavila.'
+        if len(f1) >= 3:
+            t += f' Za količinu su dan ranije davali od {nf(min(f1), 0)} do {nf(max(f1), 0)} mm, u sredini {nf(med(f1), 0)} mm.'
+            if max(f1) < obs[d]:
+                t += ' Nijedan nije dao dovoljno.'
+        out.append(('Najkišniji dan', t))
+
+    # 2. what holds so far: only what both measurements of the station agree on
+    lab = {'TX': 'najvišu temperaturu', 'TN': 'najnižu temperaturu', 'P': 'količinu kiše'}
+    same, diff = [], []
+    for v in ('TX', 'TN', 'P'):
+        a, b = (((G.get(v) or {}).get('0–2') or {}).get('najbolji') for G in (g, gS))
+        if a and a == b:
+            same.append((a, lab[v]))
+        elif a and b:
+            diff.append(lab[v])
+    if same:
+        by = {}
+        for m, l in same:
+            by.setdefault(m, []).append(l)
+        t = 'Za naredna 2 dana prema oba mjerenja u Baru najtačniji je ' + '; '.join(f'{N(m)} za {", ".join(l[:-1]) + " i " + l[-1] if len(l) > 1 else l[0]}' for m, l in by.items()) + '.'
+        if diff:
+            t += f' Za {" i ".join(diff)} se dva mjerenja ne slažu ko je najbolji.'
+        out.append(('Najbolji model do sada', t))
+    # the Bar model against every simpler choice, in the same group of days ahead, by both measurements
+    def beats(G, v, k):
+        r = (G.get(v) or {}).get(k) or {}
+        c = [r.get(x) for x in ('mae_najbolji_cv', 'mae_pomak_cv', 'mae_sredina_cv') if r.get(x) is not None]
+        return None if r.get('mae_model_bar') is None or not c or (r.get('cv_n') or 0) < 15 else r['mae_model_bar'] < min(c)
+    yes, no, cnt = [], [], 0
+    for v in ('TX', 'TN'):
+        for k in ('0–2', '3–6', '7–10', '11–15'):
+            r = [beats(g, v, k), beats(gS, v, k)]
+            if None in r:
+                continue
+            cnt += 1
+            if all(r):
+                yes.append(f'{lab[v]} {k.replace("–", " do ")} dana unaprijed')
+            elif not any(r):
+                no.append(k)
+    if cnt:
+        t = (f'Bolji je od najboljeg modela, i ispravljenog i neispravljenog, i od sredine svih modela za {", ".join(yes)}. To važi prema oba mjerenja.' if yes
+             else 'Još nigdje nije bolji od svih jednostavnijih izbora prema oba mjerenja.')
+        rest = cnt - len(yes)
+        if yes and rest:
+            t += f' U ostalih {rest} od {cnt} poređenja prednost nije potvrđena.'
+        key['bar_bolji'], key['bar_od'] = len(yes), cnt
+        if pk.get('bar_od'):
+            t += f' U izvještaju br. {prev["br"]} je bilo {pk["bar_bolji"]} od {pk["bar_od"]}.'
+        out.append(('Model za Bar', t))
+
+    # 3. data quality this week
+    PT = PJ.get('potpunost') or {}
+    warn = []
+    if PT.get('ansambl') and week:
+        want = [f'{d}T{h}' for d in week for h in ('00', '12') if f'{d}T{h}' >= '2026-12-20T12']
+        if want:
+            sh = {m: sum(R not in v['fali'] for R in want) for m, v in PT['ansambl'].items()}
+            tot, W = sum(sh.values()), len(want) * len(sh)
+            pc = round(100 * tot / W)
+            key['ansambli_pct'] = pc
+            t = f'Od proračuna ansambala ove sedmice sačuvano je {tot} od {W} ({pc}%).'
+            if pk.get('ansambli_pct') is not None:
+                q = pk['ansambli_pct']
+                t += f' Prošli put je bilo {q}%.'
+            low = min(sh, key=sh.get)
+            if sh[low] < max(sh.values()):
+                t += f' Najviše fali {ENSN.get(low, low)}: sačuvano {sh[low]} od {len(want)}.'
+            ms_ = list((PT.get('mjerenja') or {}).values())
+            if ms_:
+                a, b = sum(v['ima'] for v in ms_), sum(v['ocekivano'] for v in ms_)
+                t += f' Satna mjerenja ZHMS su sačuvana {nf(math.floor(1000 * a / b) / 10, 1)}%.'
+                if a / b < .98:
+                    warn.append('u satnim mjerenjima ZHMS-a ima rupa, a ZHMS ih čuva samo 12 dana')
+            out.append(('Podaci', t))
+            if pc < 80:
+                warn.append(f'sačuvano je samo {pc}% ansambala, a oni se ne mogu skinuti naknadno')
+    if (A.get('sat_zhms') or {}).get('ok') is False:
+        warn.append('promijenilo se vrijeme uz mjerenja ZHMS-a, pa satne provjere ne važe dok se to ne ispravi')
+    if n < len(week) and week:
+        warn.append(f'za {pl(len(week) - n, "dan", "dana", "dana")} ove sedmice nema i mjerenja i prognoze, pa nisu provjereni')
+    if warn:
+        out.append(('Treba pogledati', '; '.join(warn)[0].upper() + '; '.join(warn)[1:] + '.'))
+
+    # 4. how far this can be trusted
+    key['dana'] = fc_days
+    t = f'Zaključci se oslanjaju na {pl(fc_days, "dan", "dana", "dana")} sa prognozom i mjerenjem'
+    t += f', {pl(fc_days - pk["dana"], "dan", "dana", "dana")} više nego u izvještaju br. {prev["br"]}.' if pk.get('dana') and fc_days > pk['dana'] else '.'
+    if fc_days < 120:
+        t += ' To je malo: poredak modela se još može promijeniti, a proljeće i ljeto nisu uopšte provjereni.' if NOW.month in (11, 12, 1, 2) else ' To je malo i poredak modela se još može promijeniti.'
+    elif fc_days < 365:
+        t += ' Poredak je pouzdaniji nego na početku, ali važi samo za godišnja doba koja su do sada prošla.'
+    else:
+        t += ' Provjera pokriva cijelu godinu.'
+    out.append(('Koliko tome vjerovati', t))
+    return ''.join(f'<p><b>{esc(a)}.</b> {esc(b)}</p>' for a, b in out), key
+
+
 def main():
     os.makedirs(REP, exist_ok=True)
     idx_p = os.path.join(REP, 'index.json')
@@ -364,6 +513,7 @@ def main():
               ('Cilj · godina dana, sva godišnja doba', '365 dana s prognozom i mjerenjem', min(1, fc_days / 365), prog(fc_days, 365))]
     ph_html = ''.join(f'<div class="ph"><div class="ph-t"><b>{esc(a)}</b><span>{esc(c)}</span></div><div class="bar"><span style="width:{round(100 * p)}%"></span></div><small>{esc(b)}</small></div>' for a, b, p, c in phases)
 
+    zk_html, zk_key = zakljucak(week, idx, fc_days)
     img = lambda src, alt: f'<img src="{src}" alt="{esc(alt)}">' if src else '<p class="muted">Grafikon će se pojaviti kad bude dovoljno podataka.</p>'
     period = f'{dlab(week[0])} – {dlab(week[-1])}{datetime.date.fromisoformat(week[-1]).year}.' if week else ''
     html = f"""<!doctype html><html lang="sr-ME"><head><meta charset="utf-8"><title>Prognoza za Bar · izvještaj {n_rep}</title>
@@ -448,6 +598,9 @@ img{{width:100%;break-inside:avoid;page-break-inside:avoid;margin:4px 0;display:
 <h2>6. Šta slijedi</h2>
 <p>Prikupljanje ide dalje svaka 3 sata za prognoze i svaki sat za mjerenja. Pojedine faze se uključuju same kad podaci dostignu uslove iz zaglavlja. Pravi sud o tome koji je model najbolji za Bar daje tek arhiva koja pokriva sva godišnja doba, jer se greške modela ljeti i zimi razlikuju.</p>
 
+<h2 class="pb">7. Zaključak</h2>
+{zk_html}
+
 <h2>Pojmovi</h2>
 <p><b>Dan unaprijed</b>: razlika između ciljanog dana i datuma proračuna od 00 UTC (0 = prognoza za isti dan). <b>Prosječna greška</b>: srednja apsolutna razlika prognoze i mjerenja. <b>Tačno kiša/suvo</b>: udio dana u kojima je prognoza tačno rekla da li će pasti ≥1 mm. <b>Brierov skor</b>: srednja kvadratna greška šanse. <b>Provjera</b>: metoda se ocjenjuje samo na danima koje u obuci nije vidjela.</p>
 <p class="muted">Izvori: mjerenja ZHMS (meteo.co.me) i SYNOP izvještaji ZHMS-a preko OGIMET-a (ogimet.com); modeli i ansambli preko Open-Meteo (CC BY 4.0): ECMWF, DWD, Arpae, DMI, Météo-France, Met Office, NOAA, ECCC.</p>
@@ -467,7 +620,7 @@ img{{width:100%;break-inside:avoid;page-break-inside:avoid;margin:4px 0;display:
                margin={'top': '16mm', 'bottom': '16mm', 'left': '15mm', 'right': '15mm'})
         b.close()
     idx = [x for x in idx if x.get('datum') != NOW.date().isoformat()]
-    idx.insert(0, {'datum': NOW.date().isoformat(), 'fajl': name, 'br': n_rep, 'od': week[0] if week else None, 'do': week[-1] if week else None})
+    idx.insert(0, {'datum': NOW.date().isoformat(), 'fajl': name, 'br': n_rep, 'od': week[0] if week else None, 'do': week[-1] if week else None, 'kljucno': zk_key})
     json.dump(idx, open(idx_p, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     print('izvještaj:', os.path.join(REP, name))
 

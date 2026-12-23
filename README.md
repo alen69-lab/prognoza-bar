@@ -19,7 +19,7 @@ Sve radi na GitHubu, bez ikakvog računara:
 | Dopuna starih proračuna iz arhive Open-Meteo | uz svaki proračun, dok ne stigne do početka arhive | isto |
 | SYNOP izvještaji crnogorskih stanica (OGIMET), zadnja 3 dana | uz svaki proračun | isto |
 | Mjerenja ZHMS (sve veličine, udari vjetra) i novi ansambli | svaki sat u :37 | `.github/workflows/uzivo.yml` |
-| Nedjeljni izvještaj u PDF-u | ponedjeljkom u 06:47 | `.github/workflows/izvjestaj.yml` → `docs/izvjestaji/` |
+| Nedjeljni izvještaj u PDF-u, sa zaključkom na kraju | ponedjeljkom u 06:47 | `.github/workflows/izvjestaj.yml` → `docs/izvjestaji/` |
 | Jednokratna dopuna dužim nizom | kad je pokreneš | `.github/workflows/dopuna.yml` |
 | Stranica s prognozom i napretkom projekta | stalno | `https://<korisnik>.github.io/prognoza-bar/` |
 

@@ -4,7 +4,13 @@
   "fajl": "izvjestaj-2026-12-23.pdf",
   "br": 2,
   "od": "2026-12-16",
-  "do": "2026-12-22"
+  "do": "2026-12-22",
+  "kljucno": {
+   "bar_bolji": 1,
+   "bar_od": 6,
+   "ansambli_pct": 33,
+   "dana": 45
+  }
  },
  {
   "datum": "2026-12-21",
